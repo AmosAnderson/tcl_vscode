@@ -4,6 +4,13 @@ All notable changes to the "TCL Syntax" extension will be documented in this fil
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-10-13
+
+### Changed
+- Require VS Code 1.141.0 or newer and pin extension-host tests to stable 1.141.1.
+- Upgrade stable development tools: VSCE 4.0.0, VS Code typings 1.140.0, Node typings 26.6.5, Mocha 12.0.3, and Oxlint 1.88.0. Refresh transitive dependencies and remove redundant `diff` and `serialize-javascript` overrides now supplied by Mocha.
+- Use Node 24 LTS for CI and recommended local development, retaining the Node 22.12 minimum. Update GitHub Actions to current stable major versions.
+
 ## [0.8.0] - 2026-09-05
 
 ### Added

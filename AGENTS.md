@@ -23,7 +23,7 @@
 - Debugging uses `src/debug/tclDebugAdapter.ts` plus the TCL-side server in `src/debug/scripts/debugServer.tcl` over TCP; keep the compile copy step in mind for any script changes.
 
 ## Environment And Tests
-- Development expects Node 22.12+ and VS Code 1.136+; TypeScript 7 is strict, CommonJS, target ES2020.
+- Development expects Node 22.12+ and VS Code 1.141+; Node 24 LTS is recommended and used by CI. TypeScript 7 is strict, CommonJS, target ES2020.
 - `.github/workflows/ci.yml` runs lint, standalone suites, and VS Code integration on Linux, macOS, and Windows. Set `VSCODE_TEST_VERSION` or `VSCODE_EXECUTABLE_PATH` to override the pinned test host.
 - Many runtime features shell out to `tclsh`; settings include `tcl.interpreter.path`, `tcl.repl.tclPath`, and `tcl.test.tclPath`.
 - `.vscode/launch.json` includes a Run Extension configuration for F5 development, alongside TCL launch configurations.

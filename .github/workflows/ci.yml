@@ -15,14 +15,14 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
-      VSCODE_TEST_VERSION: 1.136.1
+      VSCODE_TEST_VERSION: 1.141.1
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
-          node-version: 26
+          node-version: 24
           cache: npm
       - name: Install Tcl on Linux
         if: runner.os == 'Linux'

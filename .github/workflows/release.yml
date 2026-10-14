@@ -23,13 +23,13 @@ jobs:
       commit: ${{ steps.release.outputs.commit }}
       asset: ${{ steps.release.outputs.asset }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
-          node-version: 26
+          node-version: 24
           package-manager-cache: false
       - name: Validate version and main ancestry
         id: release
@@ -50,14 +50,14 @@ jobs:
       RELEASE_TAG: ${{ github.ref_name }}
       ASSET: ${{ needs.validate.outputs.asset }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.validate.outputs.commit }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
-          node-version: 26
+          node-version: 24
           cache: npm
       - name: Prepare release notes from the tagged changelog
         run: |
@@ -66,7 +66,7 @@ jobs:
       - run: npm ci
       - name: Build the tagged extension
         run: npm run package -- --out "$RUNNER_TEMP/release/$ASSET"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-vsix
           path: ${{ runner.temp }}/release/
@@ -87,7 +87,7 @@ jobs:
       TAG_COMMIT: ${{ needs.validate.outputs.commit }}
       ASSET: ${{ needs.validate.outputs.asset }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: release-vsix
       - name: Create GitHub Release and attach VSIX
