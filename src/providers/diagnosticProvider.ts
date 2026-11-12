@@ -98,8 +98,8 @@ export class TclDiagnosticProvider {
         const dataFile = createTempTclPath('validate');
         const checkFile = createTempTclPath('check');
         try {
-            fs.writeFileSync(dataFile, document.getText(), 'utf8');
-            fs.writeFileSync(checkFile, 'set channel [open [lindex $argv 0] r]\nset script [read $channel]\nclose $channel\nputs [info complete $script]\n', 'utf8');
+            fs.writeFileSync(dataFile, document.getText(), { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+            fs.writeFileSync(checkFile, 'set channel [open [lindex $argv 0] r]\nset script [read $channel]\nclose $channel\nputs [info complete $script]\n', { encoding: 'utf8', flag: 'wx', mode: 0o600 });
             const { stdout } = await execFileAsync(configured, [checkFile, dataFile], { timeout: 2000, maxBuffer: 1024, signal });
             if (stdout.trim() === '0' && !diagnostics.some(d => d.severity === vscode.DiagnosticSeverity.Error)) {
                 const position = document.positionAt(document.getText().length);

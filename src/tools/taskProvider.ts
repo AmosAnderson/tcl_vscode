@@ -274,7 +274,12 @@ puts "Package built in ./build directory"
     private packageDefinitionScript(cwd = this.workspaceRoot): string {
         try {
             const metadata = parsePackageMetadata(fs.readFileSync(path.join(cwd ?? '', 'Package.tcl'), 'utf8'));
-            if (metadata.name && metadata.version) return `set name ${tclLiteral(metadata.name)}\nset version ${tclLiteral(metadata.version)}\n`;
+            if (metadata.name && metadata.version) {
+                if (!/^[A-Za-z0-9_][A-Za-z0-9_.-]*$/.test(metadata.name) || !/^\d+(?:\.\d+)*(?:[ab]\d+)?$/.test(metadata.version)) {
+                    return 'puts stderr "Package.tcl must declare a safe package name and a Tcl version"\nexit 1\n';
+                }
+                return `set name ${tclLiteral(metadata.name)}\nset version ${tclLiteral(metadata.version)}\n`;
+            }
         } catch { /* The task reports missing or unsupported metadata when executed. */ }
         return 'puts stderr "Package.tcl must declare static name and version metadata"\nexit 1\n';
     }
@@ -296,20 +301,20 @@ if {![info exists name] || ![info exists version]} {
     exit 1
 }
 
-set pkg_file "$name-$version.tar"
+set pkg_file "./$name-$version.tar"
 
 # Create package archive
 puts "Creating package $pkg_file..."
 
 # Get list of files to include
-set files [list Package.tcl]
+set files [list ./Package.tcl]
 if {[file exists pkgIndex.tcl]} {
-    lappend files pkgIndex.tcl
+    lappend files ./pkgIndex.tcl
 }
-lappend files {*}[glob -nocomplain *.tcl src/*.tcl lib/*.tcl]
+lappend files {*}[glob -nocomplain ./*.tcl ./src/*.tcl ./lib/*.tcl]
 
-# Create tar archive (simplified - in real implementation use tar command)
-exec tar -cf $pkg_file {*}$files >@stdout 2>@stderr
+# Prefix paths to prevent Tcl exec redirections; stop tar option parsing too.
+exec tar -cf $pkg_file -- {*}$files >@stdout 2>@stderr
 
 puts "Package created: $pkg_file"
 `;

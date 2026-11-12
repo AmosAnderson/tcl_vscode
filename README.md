@@ -1,10 +1,10 @@
 # TCL Language Support for VS Code
 
-**Version 0.8.1** — TCL (Tool Command Language) support for Visual Studio Code, including syntax highlighting, code formatting, signature help, IntelliSense, debugging, refactoring, and tooling—all without requiring an external language server.
+**Version 0.9.0** — TCL (Tool Command Language) support for Visual Studio Code, including syntax highlighting, code formatting, signature help, IntelliSense, debugging, refactoring, and tooling—all without requiring an external language server.
 
 ## Requirements
 
-- VS Code **1.141.0** or newer
+- VS Code **1.146.0** or newer
 - Node.js **22.12.0** or newer; **24 LTS** recommended (for local development only)
 - A TCL interpreter (`tclsh`) on your PATH or configured in settings for interpreter completeness checks, script execution, debugging, REPL, testing, and package tools
 
@@ -89,7 +89,7 @@ Interpreter discovery supports Tcl versions **8.4 through 9.0**. Debugging, cove
 
 ## Installation
 
-Download `tcl-syntax-0.8.1.vsix` from [GitHub Releases](https://github.com/AmosAnderson/tcl_vscode/releases), then run **Extensions: Install from VSIX...** in VS Code and select the file. You can also search for **TCL Syntax** in the Extensions Marketplace; the Marketplace version is published separately from GitHub Releases.
+Download `tcl-syntax-0.9.0.vsix` from [GitHub Releases](https://github.com/AmosAnderson/tcl_vscode/releases), then run **Extensions: Install from VSIX...** in VS Code and select the file. You can also search for **TCL Syntax** in the Extensions Marketplace; the Marketplace version is published separately from GitHub Releases.
 
 Release tags must match the package version and point to a commit on `main`. GitHub Actions validates, builds, and attaches the versioned VSIX to the matching GitHub Release. See [the release procedure](CONTRIBUTING.md) before tagging a release.
 

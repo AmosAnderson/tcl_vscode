@@ -2,10 +2,10 @@
   "name": "tcl-syntax",
   "displayName": "TCL Syntax",
   "description": "Tcl language support with IntelliSense, formatting, debugging, testing, and project tools",
-  "version": "0.8.1",
+  "version": "0.9.0",
   "icon": "images/tcl_plugin_logo_512.png",
   "engines": {
-    "vscode": "^1.141.0"
+    "vscode": "^1.146.0"
   },
   "categories": [
     "Programming Languages",
@@ -557,13 +557,22 @@
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",
-    "@types/node": "^26.6.5",
-    "@types/vscode": "^1.140.0",
+    "@types/node": "^26.6.6",
+    "@types/vscode": "^1.146.0",
     "@vscode/test-electron": "^3.1.0",
-    "@vscode/vsce": "^4.0.0",
-    "glob": "^13.0.6",
+    "@vscode/vsce": "^4.1.0",
+    "glob": "^14.0.5",
     "mocha": "^12.0.3",
-    "oxlint": "^1.88.0",
+    "oxlint": "^1.93.0",
     "typescript": "^7.0.2"
+  },
+  "overrides": {
+    "mocha": {
+      "glob": "$glob",
+      "minimatch": "^11.0.8"
+    },
+    "@vscode/vsce": {
+      "minimatch": "^11.0.8"
+    }
   }
 }

@@ -4,6 +4,17 @@ All notable changes to the "TCL Syntax" extension will be documented in this fil
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-12
+
+### Changed
+- Update Node typings to 26.6.6, VS Code typings to 1.146.0, VSCE to 4.1.0, glob to 14.0.5, and Oxlint to 1.93.0; refresh transitive dependencies.
+- Require VS Code 1.146.0 or newer and use that version for extension-host tests.
+
+### Security
+- Resolve all eight dependency audit entries, including the MSAL Node high-severity advisory. Override Mocha's glob and Mocha/VSCE's minimatch dependencies to patched major versions until upstream ranges include them.
+- Add a CI dependency audit that fails on reported vulnerabilities of any severity.
+- Reject unsafe package archive metadata and treat option-like filenames as literal archive members. Create diagnostic temporary source files exclusively with owner-only permissions on POSIX systems.
+
 ## [0.8.1] - 2026-10-13
 
 ### Changed

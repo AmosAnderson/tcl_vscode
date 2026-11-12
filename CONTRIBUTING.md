@@ -1,10 +1,10 @@
 # Contributing to TCL Syntax
 
-This guide describes development and releases for the 0.8.1 codebase. See [README.md](README.md) for features, [ARCHITECTURE_GUIDE.md](ARCHITECTURE_GUIDE.md) for design, and [ROADMAP.md](ROADMAP.md) for remaining candidates.
+This guide describes development and releases for the 0.9.0 codebase. See [README.md](README.md) for features, [ARCHITECTURE_GUIDE.md](ARCHITECTURE_GUIDE.md) for design, and [ROADMAP.md](ROADMAP.md) for remaining candidates.
 
 ## Development setup
 
-Use Node.js 22.12 or newer, npm, Git, VS Code 1.141.0 or newer, and a Tcl interpreter on `PATH`. Node 24 LTS is recommended and used by CI. TclOO runtime tests need Tcl 8.6+ (or another interpreter providing `oo::class`); worker-debugging tests also need the Thread package. The TypeScript 7 compiler targets ES2020/CommonJS with strict checking. Oxlint is configured in `.oxlintrc.json`.
+Use Node.js 22.12 or newer, npm, Git, VS Code 1.146.0 or newer, and a Tcl interpreter on `PATH`. Node 24 LTS is recommended and used by CI. TclOO runtime tests need Tcl 8.6+ (or another interpreter providing `oo::class`); worker-debugging tests also need the Thread package. The TypeScript 7 compiler targets ES2020/CommonJS with strict checking. Oxlint is configured in `.oxlintrc.json`.
 
 ```sh
 git clone https://github.com/AmosAnderson/tcl_vscode.git
@@ -38,6 +38,7 @@ Resource-dependent operations should use the document/workspace-folder context. 
 ## Validation
 
 ```sh
+npm audit --audit-level=low
 npm run lint
 npm run test:unit
 npm test
@@ -46,13 +47,15 @@ node --test .github/scripts/prepare-release.test.mjs
 
 `npm run test:unit` compiles and runs suites that do not need the VS Code API, including real Tcl debugger fixtures. `npm test` also compiles, then runs all extension suites in an isolated two-folder VS Code workspace. The standalone suites are included in the full host run. Tests use Mocha's TDD `suite`/`test` interface. Runtime tests need `tclsh`; capability-specific TclOO and Thread cases skip when unavailable.
 
-The integration launcher defaults to VS Code 1.141.1. Override it with `VSCODE_TEST_VERSION` or `VSCODE_EXECUTABLE_PATH`. It forwards the launching shell's `PATH` into the test host and reports the selected Tcl version, so a login-shell environment cannot silently substitute another interpreter. To focus either Mocha runner in a POSIX shell:
+The integration launcher defaults to VS Code 1.146.0. Override it with `VSCODE_TEST_VERSION` or `VSCODE_EXECUTABLE_PATH`. It forwards the launching shell's `PATH` into the test host and reports the selected Tcl version, so a login-shell environment cannot silently substitute another interpreter. To focus either Mocha runner in a POSIX shell:
 
 ```sh
 TCL_TEST_GREP='Contextual formatting' npm test
 ```
 
-On Linux, use `xvfb-run -a npm test` when no display is available. `.github/workflows/ci.yml` installs Tcl and runs lint, release validation tests, standalone tests, and VS Code integration on Linux, macOS, and Windows. It also exposes the same checks as a reusable workflow for tagged releases.
+On Linux, use `xvfb-run -a npm test` when no display is available. `.github/workflows/ci.yml` installs Tcl and runs lint, release validation tests, standalone tests, and VS Code integration on Linux, macOS, and Windows. Its Linux job also audits all dependencies, including development dependencies, and fails for any reported vulnerability of low severity or higher. It exposes the same checks as a reusable workflow for tagged releases.
+
+When updating dependencies, regenerate `package-lock.json`, run `npm ci`, `npm audit --audit-level=low`, and `npm audit signatures`, then run the validation commands above and package the extension. The scoped `package.json` overrides keep Mocha's `glob` and `minimatch`, and VSCE's `minimatch`, on patched releases. Remove an override once its parent dependency resolves to a patched version without it; confirm with a clean install, a passing audit, tests, and packaging before committing.
 
 Add meaningful tests for changed behavior. Source edits should compare before/after Tcl execution when applicable. Debugger and test-runner changes need real process fixtures; folder-specific tools need workspace integration checks. The [Insiders UI report](docs/INSIDERS_UI_TEST_REPORT.md) records the separate manual UI pass and its limits.
 
@@ -65,25 +68,25 @@ npm exec -- vsce ls
 npm run package
 ```
 
-Packaging runs `vscode:prepublish`, which compiles TypeScript and copies the Tcl server. The resulting file is `tcl-syntax-0.8.1.vsix` for this version. `.vscodeignore` excludes source tests, generated tests, and GitHub workflow files; review the file list when packaging rules or dependencies change. Normal VSCE secret/environment checks remain enabled.
+Packaging runs `vscode:prepublish`, which compiles TypeScript and copies the Tcl server. The resulting file is `tcl-syntax-0.9.0.vsix` for this version. `.vscodeignore` excludes source tests, generated tests, and GitHub workflow files; review the file list when packaging rules or dependencies change. Normal VSCE secret/environment checks remain enabled.
 
-Install the VSIX using **Extensions: Install from VSIX...**. For a custom output path, use `npm run package -- --out /path/to/tcl-syntax-0.8.1.vsix`.
+Install the VSIX using **Extensions: Install from VSIX...**. For a custom output path, use `npm run package -- --out /path/to/tcl-syntax-0.9.0.vsix`.
 
 ## GitHub Releases
 
-The release workflow accepts stable version tags such as `v0.8.1` or `0.8.1`. A tag must point to a commit reachable from `origin/main`; an earlier main commit is valid, so later main development cannot change the tagged build. Tags outside main skip the release jobs. Push the main commit before pushing its tag.
+The release workflow accepts stable version tags such as `v0.9.0` or `0.9.0`. A tag must point to a commit reachable from `origin/main`; an earlier main commit is valid, so later main development cannot change the tagged build. Tags outside main skip the release jobs. Push the main commit before pushing its tag.
 
 For a release:
 
-1. Update the version in `package.json` and both root version fields in `package-lock.json`. `npm version 0.8.1 --no-git-tag-version` performs the manifest/lock update without creating a tag.
-2. Add a dated `## [0.8.1] - YYYY-MM-DD` changelog section with the release notes, and update affected documentation. Commit the changes and merge them into `main`.
+1. Update the version in `package.json` and both root version fields in `package-lock.json`. `npm version 0.9.0 --no-git-tag-version` performs the manifest/lock update without creating a tag.
+2. Add a dated `## [0.9.0] - YYYY-MM-DD` changelog section with the release notes, and update affected documentation. Commit the changes and merge them into `main`.
 3. After main checks pass, tag that commit and push the tag:
 
 ```sh
 git switch main
 git pull --ff-only origin main
-git tag -a v0.8.1 -m 'TCL Syntax 0.8.1'
-git push origin v0.8.1
+git tag -a v0.9.0 -m 'TCL Syntax 0.9.0'
+git push origin v0.9.0
 ```
 
 `.github/workflows/release.yml` then:
@@ -91,7 +94,7 @@ git push origin v0.8.1
 - Validates tag/checkout identity, main ancestry, manifest/lock versions, and the dated changelog entry.
 - Runs the shared Linux/macOS/Windows checks against the tag's source.
 - Installs the lockfile dependencies and compiles/packages the exact validated commit.
-- Creates a GitHub Release for the existing tag, uses that version's changelog section as release notes, and attaches `tcl-syntax-0.8.1.vsix`.
+- Creates a GitHub Release for the existing tag, uses that version's changelog section as release notes, and attaches `tcl-syntax-0.9.0.vsix`.
 
 The workflow uses the repository's automatic `GITHUB_TOKEN`; only the publishing job requests `contents: write`. No personal token or Marketplace token is needed. GitHub Actions must be enabled and organization/repository policy must allow the publishing job's write permission. The workflow file must exist in the tagged commit. A changed tag is rejected before publication.
 

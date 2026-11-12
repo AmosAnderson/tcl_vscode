@@ -120,6 +120,45 @@ suite('Tcl project and tool regressions', () => {
         assert.ok(fs.existsSync(path.join(directory, 'example-1.2.tar')));
     });
 
+    test('packaging rejects metadata that could escape its output directory', function () {
+        requireTcl(this);
+        const project = path.join(directory, 'project');
+        fs.mkdirSync(project);
+        const outside = path.join(directory, 'outside-1.0.tar');
+        fs.writeFileSync(outside, 'existing archive');
+        for (const [name, version] of [['../outside', '1.0'], ['safe', '../outside'], ['remote:archive', '1.0'], ['>redirect', '1.0']]) {
+            fs.writeFileSync(path.join(project, 'Package.tcl'), `name ${tclLiteral(name)}\nversion ${tclLiteral(version)}\n`);
+            const provider = new TclTaskProvider(project) as unknown as { createPackageExecution(): vscode.ProcessExecution };
+            const execution = provider.createPackageExecution();
+            scripts.push(...execution.args);
+            const result = spawnSync('tclsh', execution.args, { cwd: project, encoding: 'utf8', timeout: 5000 });
+            assert.strictEqual(result.status, 1, result.stdout + result.stderr);
+            assert.match(result.stderr, /safe package name and a Tcl version/);
+            assert.deepStrictEqual(fs.readdirSync(project), ['Package.tcl']);
+            assert.strictEqual(fs.readFileSync(outside, 'utf8'), 'existing archive');
+        }
+    });
+
+    test('packaging treats option and redirection filenames as archive members', function () {
+        requireTcl(this);
+        if (spawnSync('tar', ['--version'], { timeout: 5000 }).error) { this.skip(); }
+        fs.writeFileSync(path.join(directory, 'Package.tcl'), 'name safe\nversion 1.0\n');
+        const names = ['--use-compress-program=echo injected.tcl', '-Tfile-list.tcl', 'file with spaces.tcl'];
+        // Windows disallows these filename characters; Unix permits them.
+        if (process.platform !== 'win32') names.push('>victim.tcl', '2>victim.tcl', '<victim.tcl', '|victim.tcl');
+        for (const name of [...names, 'victim.tcl']) fs.writeFileSync(path.join(directory, name), 'original contents\n');
+        const provider = new TclTaskProvider(directory) as unknown as { createPackageExecution(): vscode.ProcessExecution };
+        const execution = provider.createPackageExecution();
+        scripts.push(...execution.args);
+        const result = spawnSync('tclsh', execution.args, { cwd: directory, encoding: 'utf8', timeout: 5000 });
+        assert.strictEqual(result.status, 0, result.stdout + result.stderr);
+        const archive = spawnSync('tar', ['-tf', path.join(directory, 'safe-1.0.tar')], { encoding: 'utf8', timeout: 5000 });
+        assert.strictEqual(archive.status, 0, archive.stderr);
+        const members = archive.stdout.trim().split(/\r?\n/).map(member => member.replace(/^\.\//, ''));
+        for (const name of names) assert.ok(members.includes(name), `Missing literal archive member: ${name}`);
+        assert.strictEqual(fs.readFileSync(path.join(directory, 'victim.tcl'), 'utf8'), 'original contents\n');
+    });
+
     test('named package scaffold loads, builds and runs its generated suite', async function () {
         requireTcl(this);
         await new TclProjectTemplates().createProject('package', directory, { name: 'named-package', namespace: 'Named', version: '2.3' });

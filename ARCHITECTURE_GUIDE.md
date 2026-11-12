@@ -1,6 +1,6 @@
 # Architecture guide
 
-This guide describes the implemented architecture of TCL Language Support 0.8.1. For usage and settings, start with [README.md](README.md). [ARCHITECTURE_DIAGRAM.md](ARCHITECTURE_DIAGRAM.md) shows the component and execution flows. [AGENTS.md](AGENTS.md) records repository conventions, and [the Insiders verification report](docs/INSIDERS_UI_TEST_REPORT.md) distinguishes observed UI behavior from automated coverage.
+This guide describes the implemented architecture of TCL Language Support 0.9.0. For usage and settings, start with [README.md](README.md). [ARCHITECTURE_DIAGRAM.md](ARCHITECTURE_DIAGRAM.md) shows the component and execution flows. [AGENTS.md](AGENTS.md) records repository conventions, and [the Insiders verification report](docs/INSIDERS_UI_TEST_REPORT.md) distinguishes observed UI behavior from automated coverage.
 
 ## Runtime and activation
 
@@ -112,7 +112,7 @@ Tasks use `ProcessExecution` for scripts and external commands, preserving argum
 
 ## Build, validation, and lifecycle
 
-The development toolchain requires Node 22.12 or newer and VS Code 1.141 or newer. Node 24 LTS is recommended and used by CI. `npm run compile` runs the strict TypeScript build and copies Tcl debug scripts into `out/debug/scripts/`; `npm run watch` only watches TypeScript. Never edit generated `out/` files directly.
+The development toolchain requires Node 22.12 or newer and VS Code 1.146 or newer. Node 24 LTS is recommended and used by CI. `npm run compile` runs the strict TypeScript build and copies Tcl debug scripts into `out/debug/scripts/`; `npm run watch` only watches TypeScript. Never edit generated `out/` files directly.
 
 `npm run lint` runs oxlint. `npm run test:unit` compiles and runs the explicit standalone suite list, including pure parser/formatter/helper tests and real Tcl process fixtures. `npm test` compiles through `pretest`, then runs all suites in an isolated VS Code host with two workspace folders. Both runners accept `TCL_TEST_GREP`. `VSCODE_TEST_VERSION` and `VSCODE_EXECUTABLE_PATH` select the integration host. CI runs checks on Linux, macOS, and Windows; runtime-dependent tests report unavailable interpreter capabilities.
 

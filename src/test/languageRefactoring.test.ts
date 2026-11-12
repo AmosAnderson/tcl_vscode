@@ -145,6 +145,30 @@ suite('Language refactoring execution regressions', () => {
 });
 
 suite('Non-executing Tcl diagnostics', () => {
+    test('temporary diagnostic source is private and removed after validation', async () => {
+        const document = await doc('set secret private_source_contents\n');
+        const provider = new TclDiagnosticProvider();
+        const internal = provider as unknown as {
+            validateWithTclsh(document: vscode.TextDocument, diagnostics: vscode.Diagnostic[], signal: AbortSignal, configured: string): Promise<void>;
+        };
+        const existing = new Set(fs.readdirSync(os.tmpdir()));
+        // File creation is synchronous; inspect it before the child completion callback cleans up.
+        const validation = internal.validateWithTclsh(document, [], new AbortController().signal, 'tclsh');
+        const temporary = fs.readdirSync(os.tmpdir()).filter(name => !existing.has(name) && /^tcl_(validate|check)_.*\.tcl$/.test(name))
+            .map(name => path.join(os.tmpdir(), name));
+        try {
+            assert.strictEqual(temporary.length, 2);
+            assert.ok(temporary.some(file => fs.readFileSync(file, 'utf8') === document.getText()));
+            if (process.platform !== 'win32') {
+                for (const file of temporary) assert.strictEqual(fs.statSync(file).mode & 0o077, 0, 'Temporary source permits access by other users');
+            }
+        } finally {
+            await validation;
+            provider.dispose();
+        }
+        for (const file of temporary) assert.ok(!fs.existsSync(file), 'Temporary diagnostic source was not removed');
+    });
+
     test('validation neither performs side effects nor enters infinite loops', async () => {
         const marker = path.join(os.tmpdir(), `tcl-diagnostic-must-not-execute-${process.pid}-${Date.now()}`);
         const document = await doc(`close [open {${marker}} w]\nwhile {1} {}\n`);

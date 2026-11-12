@@ -32,7 +32,7 @@ async function main() {
 
         // Download VS Code, unzip it and run the integration test
         await runTests({ extensionDevelopmentPath, extensionTestsPath,
-            version: process.env.VSCODE_TEST_VERSION || '1.141.1',
+            version: process.env.VSCODE_TEST_VERSION || '1.146.0',
             vscodeExecutablePath: process.env.VSCODE_EXECUTABLE_PATH,
             extensionTestsEnv: { TCL_TEST_PATH: process.env.PATH },
             launchArgs: [workspace, '--disable-extensions', '--skip-welcome', '--skip-release-notes', '--disable-workspace-trust'] });

@@ -1,6 +1,6 @@
 # TCL Language Support - User Guide
 
-This guide describes TCL Syntax **0.8.1**.
+This guide describes TCL Syntax **0.9.0**.
 
 ## Table of Contents
 1. [Getting Started](#getting-started)
@@ -12,12 +12,12 @@ This guide describes TCL Syntax **0.8.1**.
 ## Getting Started
 
 ### Requirements
-- Visual Studio Code **1.141.0** or higher
+- Visual Studio Code **1.146.0** or higher
 - Node.js **22.12+**, with **24 LTS** recommended (only required for local development workflows such as cloning and running `npm ci`)
 - A TCL interpreter (`tclsh`) on your PATH or configured in settings for execution, debugging, REPL, tests, package tools, and interpreter completeness checks. Debugging, coverage, and Inline Procedure require Tcl 8.5+. Static editing features work without Tcl installed.
 
 ### Installation
-1. Download `tcl-syntax-0.8.1.vsix` from [GitHub Releases](https://github.com/AmosAnderson/tcl_vscode/releases).
+1. Download `tcl-syntax-0.9.0.vsix` from [GitHub Releases](https://github.com/AmosAnderson/tcl_vscode/releases).
 2. In VS Code, open the Command Palette (Ctrl+Shift+P / Cmd+Shift+P).
 3. Run **Extensions: Install from VSIX...** and choose the downloaded file.
 

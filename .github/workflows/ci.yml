@@ -15,7 +15,7 @@ jobs:
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
-      VSCODE_TEST_VERSION: 1.141.1
+      VSCODE_TEST_VERSION: 1.146.0
     steps:
       - uses: actions/checkout@v7
         with:
@@ -46,6 +46,9 @@ jobs:
       - name: Report Tcl capabilities
         run: node -e "process.stdout.write(require('child_process').execFileSync('tclsh', {input:'puts [info patchlevel]\nputs [info commands oo::class]\ncatch {puts [package require Thread]}\n', encoding:'utf8'}))"
       - run: npm ci
+      - name: Audit all dependencies
+        if: runner.os == 'Linux'
+        run: npm audit --audit-level=low
       - name: Release validation tests
         run: node --test .github/scripts/prepare-release.test.mjs
       - run: npm run lint
