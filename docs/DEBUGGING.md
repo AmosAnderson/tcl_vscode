@@ -1,6 +1,6 @@
 # Debugging Tcl
 
-TCL Syntax **0.9.0** can launch Tcl scripts, attach to an independently started debug server, and debug newly created Tcl Thread workers. Debugging requires Tcl 8.5 or newer. Thread debugging also requires the Tcl `Thread` package in the interpreter used to launch the program.
+TCL Syntax **0.9.1** can launch Tcl scripts, attach to an independently started debug server, and debug newly created Tcl Thread workers. Debugging requires Tcl 8.5 or newer. Thread debugging also requires the Tcl `Thread` package in the interpreter used to launch the program.
 
 ## Launch a script
 

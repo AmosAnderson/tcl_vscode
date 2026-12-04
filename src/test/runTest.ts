@@ -21,7 +21,9 @@ async function main() {
             return { path: root, name };
         });
         const workspace = path.join(fixtures, 'integration.code-workspace');
-        fs.writeFileSync(workspace, JSON.stringify({ folders }));
+        // Earlier suites can leave untitled editors open and trigger a Save dialog on debug launch.
+        const settings = { 'debug.saveBeforeStart': 'none' };
+        fs.writeFileSync(workspace, JSON.stringify({ folders, settings }));
         // The folder containing the Extension Manifest package.json
         // Passed to `--extensionDevelopmentPath`
         const extensionDevelopmentPath = path.resolve(__dirname, '../../');

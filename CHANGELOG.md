@@ -4,6 +4,17 @@ All notable changes to the "TCL Syntax" extension will be documented in this fil
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-04
+
+### Changed
+- Update Node typings to 26.6.11, VSCE to 4.1.1, and Oxlint to 1.96.0. Refresh transitive dependencies.
+
+### Fixed
+- Prevent unsaved test editors from opening a Save dialog during automated debugger tests.
+
+### Security
+- Upgrade glob to 15.0.0 for the test runners and Mocha to fix [CVE-2026-137196](https://github.com/advisories/GHSA-qxr8-q827-836c). Update the minimatch overrides for Mocha and VSCE to 11.0.10.
+
 ## [0.9.0] - 2026-11-12
 
 ### Changed

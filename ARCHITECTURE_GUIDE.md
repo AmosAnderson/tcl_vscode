@@ -1,6 +1,6 @@
 # Architecture guide
 
-This guide describes the implemented architecture of TCL Language Support 0.9.0. For usage and settings, start with [README.md](README.md). [ARCHITECTURE_DIAGRAM.md](ARCHITECTURE_DIAGRAM.md) shows the component and execution flows. [AGENTS.md](AGENTS.md) records repository conventions, and [the Insiders verification report](docs/INSIDERS_UI_TEST_REPORT.md) distinguishes observed UI behavior from automated coverage.
+This guide describes the implemented architecture of TCL Language Support 0.9.1. For usage and settings, start with [README.md](README.md). [ARCHITECTURE_DIAGRAM.md](ARCHITECTURE_DIAGRAM.md) shows the component and execution flows. [AGENTS.md](AGENTS.md) records repository conventions, and [the Insiders verification report](docs/INSIDERS_UI_TEST_REPORT.md) distinguishes observed UI behavior from automated coverage.
 
 ## Runtime and activation
 

@@ -1,6 +1,6 @@
 # Architecture diagrams
 
-These diagrams describe TCL Language Support 0.9.0. Component names correspond to the implementation in `src/`. See [the architecture guide](ARCHITECTURE_GUIDE.md) for details and limitations.
+These diagrams describe TCL Language Support 0.9.1. Component names correspond to the implementation in `src/`. See [the architecture guide](ARCHITECTURE_GUIDE.md) for details and limitations.
 
 ## Activation and service ownership
 

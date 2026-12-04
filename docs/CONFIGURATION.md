@@ -1,6 +1,6 @@
 # TCL Language Support - Configuration Reference
 
-This reference describes the settings contributed by TCL Syntax **0.9.0**. VS Code **1.146.0** or newer is required. Launch and attach options are documented separately in [Debugging Tcl](DEBUGGING.md).
+This reference describes the settings contributed by TCL Syntax **0.9.1**. VS Code **1.146.0** or newer is required. Launch and attach options are documented separately in [Debugging Tcl](DEBUGGING.md).
 
 ## Table of Contents
 1. [General Settings](#general-settings)

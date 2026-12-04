@@ -1,6 +1,6 @@
 # Contributing to TCL Syntax
 
-This guide describes development and releases for the 0.9.0 codebase. See [README.md](README.md) for features, [ARCHITECTURE_GUIDE.md](ARCHITECTURE_GUIDE.md) for design, and [ROADMAP.md](ROADMAP.md) for remaining candidates.
+This guide describes development and releases for the 0.9.1 codebase. See [README.md](README.md) for features, [ARCHITECTURE_GUIDE.md](ARCHITECTURE_GUIDE.md) for design, and [ROADMAP.md](ROADMAP.md) for remaining candidates.
 
 ## Development setup
 
@@ -68,25 +68,25 @@ npm exec -- vsce ls
 npm run package
 ```
 
-Packaging runs `vscode:prepublish`, which compiles TypeScript and copies the Tcl server. The resulting file is `tcl-syntax-0.9.0.vsix` for this version. `.vscodeignore` excludes source tests, generated tests, and GitHub workflow files; review the file list when packaging rules or dependencies change. Normal VSCE secret/environment checks remain enabled.
+Packaging runs `vscode:prepublish`, which compiles TypeScript and copies the Tcl server. The resulting file is `tcl-syntax-0.9.1.vsix` for this version. `.vscodeignore` excludes source tests, generated tests, and GitHub workflow files; review the file list when packaging rules or dependencies change. Normal VSCE secret/environment checks remain enabled.
 
-Install the VSIX using **Extensions: Install from VSIX...**. For a custom output path, use `npm run package -- --out /path/to/tcl-syntax-0.9.0.vsix`.
+Install the VSIX using **Extensions: Install from VSIX...**. For a custom output path, use `npm run package -- --out /path/to/tcl-syntax-0.9.1.vsix`.
 
 ## GitHub Releases
 
-The release workflow accepts stable version tags such as `v0.9.0` or `0.9.0`. A tag must point to a commit reachable from `origin/main`; an earlier main commit is valid, so later main development cannot change the tagged build. Tags outside main skip the release jobs. Push the main commit before pushing its tag.
+The release workflow accepts stable version tags such as `v0.9.1` or `0.9.1`. A tag must point to a commit reachable from `origin/main`; an earlier main commit is valid, so later main development cannot change the tagged build. Tags outside main skip the release jobs. Push the main commit before pushing its tag.
 
 For a release:
 
-1. Update the version in `package.json` and both root version fields in `package-lock.json`. `npm version 0.9.0 --no-git-tag-version` performs the manifest/lock update without creating a tag.
-2. Add a dated `## [0.9.0] - YYYY-MM-DD` changelog section with the release notes, and update affected documentation. Commit the changes and merge them into `main`.
+1. Update the version in `package.json` and both root version fields in `package-lock.json`. `npm version 0.9.1 --no-git-tag-version` performs the manifest/lock update without creating a tag.
+2. Add a dated `## [0.9.1] - YYYY-MM-DD` changelog section with the release notes, and update affected documentation. Commit the changes and merge them into `main`.
 3. After main checks pass, tag that commit and push the tag:
 
 ```sh
 git switch main
 git pull --ff-only origin main
-git tag -a v0.9.0 -m 'TCL Syntax 0.9.0'
-git push origin v0.9.0
+git tag -a v0.9.1 -m 'TCL Syntax 0.9.1'
+git push origin v0.9.1
 ```
 
 `.github/workflows/release.yml` then:
@@ -94,7 +94,7 @@ git push origin v0.9.0
 - Validates tag/checkout identity, main ancestry, manifest/lock versions, and the dated changelog entry.
 - Runs the shared Linux/macOS/Windows checks against the tag's source.
 - Installs the lockfile dependencies and compiles/packages the exact validated commit.
-- Creates a GitHub Release for the existing tag, uses that version's changelog section as release notes, and attaches `tcl-syntax-0.9.0.vsix`.
+- Creates a GitHub Release for the existing tag, uses that version's changelog section as release notes, and attaches `tcl-syntax-0.9.1.vsix`.
 
 The workflow uses the repository's automatic `GITHUB_TOKEN`; only the publishing job requests `contents: write`. No personal token or Marketplace token is needed. GitHub Actions must be enabled and organization/repository policy must allow the publishing job's write permission. The workflow file must exist in the tagged commit. A changed tag is rejected before publication.
 

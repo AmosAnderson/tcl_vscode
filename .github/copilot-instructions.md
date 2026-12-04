@@ -1,6 +1,6 @@
 # Copilot Instructions
 
-TCL Syntax 0.9.0 is a VS Code extension for Tcl/Tk/Expect editing, debugging, testing, and project tools. Follow [AGENTS.md](../AGENTS.md) for repository commands and conventions and [ARCHITECTURE_GUIDE.md](../ARCHITECTURE_GUIDE.md) for implementation details.
+TCL Syntax 0.9.1 is a VS Code extension for Tcl/Tk/Expect editing, debugging, testing, and project tools. Follow [AGENTS.md](../AGENTS.md) for repository commands and conventions and [ARCHITECTURE_GUIDE.md](../ARCHITECTURE_GUIDE.md) for implementation details.
 
 - Keep provider and command registration in `src/extension.ts`. Register the lightweight task provider at activation; expensive interpreter, package, dependency, template, and run services use `ensurePhase6Initialized()`.
 - Reuse parsed document/workspace analysis for semantic features and `src/data/tclCommands.ts` for builtin command metadata. Preserve conservative handling of dynamic Tcl.
