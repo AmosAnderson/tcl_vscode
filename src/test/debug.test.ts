@@ -613,6 +613,43 @@ suite('Tcl debug adapter protocol', () => {
 suite('Tcl debugger attach integration', function () {
     this.timeout(15000);
 
+    test('reports local and global Tcl 9 constants as read-only in a Tcl 9.1 program', async function () {
+        const available = execFileSync('tclsh', { input: 'puts [package vsatisfies [info patchlevel] 9.1]\n', encoding: 'utf8' });
+        if (available.trim() !== '1') this.skip();
+        const server = new ServerHarness();
+        const adapter = new AdapterHarness();
+        try {
+            await server.start([
+                'const title [unicode tonfc "Cafe\\u0301"]',
+                'proc calculate {} {',
+                '    const result [expr {fma(2, 3, cbrt(8))}]',
+                '    set odd [lfilter n {1 2 3} {expr {$n % 2}}]',
+                '    puts $odd',
+                '}',
+                'calculate', ''
+            ].join('\n'), [], false);
+            await adapter.request('setBreakpoints', { source: { path: server.file }, breakpoints: [{ line: 5 }] });
+            await adapter.request('attach', { port: server.port, token: server.token });
+            await adapter.request('configurationDone');
+            await adapter.waitForEvent('stopped');
+            const stack = await adapter.request('stackTrace', { threadId: 1 });
+            const scopes = await adapter.request('scopes', { frameId: stack.body.stackFrames[0].id });
+            for (const [scope, name, expected] of [[0, 'result', '8.0'], [1, 'title', 'Café']] as const) {
+                const variablesReference = scopes.body.scopes[scope].variablesReference;
+                const response = await adapter.request('variables', { variablesReference });
+                const item = response.body.variables.find((v: DebugProtocol.Variable) => v.name === name);
+                assert.strictEqual(item?.value, expected);
+                assert.strictEqual(item.type, 'constant');
+                assert.deepStrictEqual(item.presentationHint.attributes, ['readOnly']);
+                const edit = await adapter.request('setVariable', { variablesReference, name, value: 'replacement' });
+                assert.strictEqual(edit.success, false);
+            }
+        } finally {
+            await adapter.dispose();
+            await server.dispose();
+        }
+    });
+
     test('returns all frames for zero levels and no synthetic frame past the end', async () => {
         const server = new ServerHarness();
         const adapter = new AdapterHarness();

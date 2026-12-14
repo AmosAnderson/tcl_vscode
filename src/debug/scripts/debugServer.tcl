@@ -508,6 +508,14 @@ proc ::debug::runScript {} {
 proc ::debug::sendVariables {scope {frameId ""}} {
     set vars {}
     set level [::debug::getInspectionLevel $frameId]
+    # Tcl 9 added constants. Query the selected frame once per request.
+    set constants {}
+    if {[package vcompare [info patchlevel] 9.0] >= 0} {
+        set frame [expr {$scope eq "global" ? 0 : $level}]
+        foreach name [uplevel #$frame {info consts}] {
+            dict set constants $name 1
+        }
+    }
 
     if {$scope eq "local"} {
         # Get local variables from the calling context
@@ -522,6 +530,8 @@ proc ::debug::sendVariables {scope {frameId ""}} {
                 if {[uplevel #$level [list array exists $name]]} {
                     set val [uplevel #$level [list array size $name]]
                     lappend vars [list $name "(array)" $val]
+                } elseif {[dict exists $constants $name]} {
+                    lappend vars [list $name "(constant)" $val]
                 } else {
                     lappend vars [list $name $val]
                 }
@@ -541,7 +551,11 @@ proc ::debug::sendVariables {scope {frameId ""}} {
                 }
                 continue
             }
-            lappend vars [list $name $val]
+            if {[dict exists $constants $name]} {
+                lappend vars [list $name "(constant)" $val]
+            } else {
+                lappend vars [list $name $val]
+            }
         }
     }
 

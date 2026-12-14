@@ -1,4 +1,9 @@
-import { getExpressionWords, getScriptWords, isStaticWord, parseTclExpressionSubstitutions, parseTclList, parseTclScript, TclCommand, TclWord } from '../utils/tclParser';
+import { getExpressionWords, getScriptWords, isStaticWord, parseTclExpressionSubstitutions, parseTclList, parseTclScript, TclCommand, TclExpressionResult, TclWord } from '../utils/tclParser';
+
+// Tcl 9 permits digit separators in every radix, fractional part and exponent.
+const digits = String.raw`\d(?:_*\d)*`;
+const decimal = String.raw`(?:${digits}(?:\.(?:${digits})?)?|\.${digits})(?:[eE][+-]?${digits})?`;
+const numberLiteral = new RegExp(`^(?:0x[0-9a-f](?:_*[0-9a-f])*|0b[01](?:_*[01])*|0o[0-7](?:_*[0-7])*|0d${digits}|${decimal})`, 'i');
 
 export interface TclFormattingOptions {
     indentSize: number;
@@ -133,8 +138,11 @@ export class TclFormatter {
                     output += word.text;
                     continue;
                 }
-                const value = this.formatExpression(word.value, parsed.spans);
-                output += !value ? '{}' : value.includes('\n') ? '{' + value + '}' : this.paddedBraces(value);
+                const value = this.formatExpression(word.value, parsed);
+                if (parsed.comments.length && !value.includes('\n')) {
+                    // Trailing padding would become part of the comment on each pass.
+                    output += (this.options.spacesInsideBraces ? '{ ' : '{') + value + '}';
+                } else output += !value ? '{}' : value.includes('\n') ? '{' + value + '}' : this.paddedBraces(value);
             } else if (!hasExpansion && name === 'proc' && index === 2 && word.kind === 'braced') {
                 const params = parseTclList(text, word.contentStart, word.contentEnd);
                 output += params.errors.length ? word.text : !params.words.length ? '{}' :
@@ -142,7 +150,7 @@ export class TclFormatter {
             } else if (name === 'expr' && expressions.has(word.start) && word.kind === 'bare') {
                 // Splitting a bare word before a quote or brace makes Tcl strip the
                 // delimiter before expr sees it, changing string operands.
-                output += /["{]/.test(word.text) ? word.text : this.formatExpression(word.value, word.commandSubstitutions, word.contentStart);
+                output += /["{#]/.test(word.text) ? word.text : this.formatExpression(word.value, parseTclExpressionSubstitutions(word.value));
             } else {
                 output += this.formatSubstitutions(text, word);
             }
@@ -197,34 +205,11 @@ export class TclFormatter {
         return result + text.slice(cursor, word.end);
     }
 
-    private formatExpression(expression: string, spans: TclWord['commandSubstitutions'], offset = 0): string {
-        type Kind = 'space' | 'operand' | 'operator' | 'open' | 'close';
+    private formatExpression(expression: string, parsed: TclExpressionResult): string {
+        type Kind = 'space' | 'operand' | 'operator' | 'open' | 'close' | 'comment';
         const tokens: { text: string; kind: Kind }[] = [];
-        const substitutions = new Map<number, number>();
-        for (const sub of spans) substitutions.set(sub.start - offset, sub.end - offset);
-        const skipVariable = (start: number): number => {
-            let index = start + 1;
-            if (expression[index] === '{') {
-                const close = expression.indexOf('}', index + 1);
-                return close < 0 ? expression.length : close + 1;
-            }
-            while (index < expression.length) {
-                const character = String.fromCodePoint(expression.codePointAt(index)!);
-                if (!/[\p{L}\p{N}_:]/u.test(character)) break;
-                index += character.length;
-            }
-            if (expression[index] === '(') {
-                index++;
-                while (index < expression.length && expression[index] !== ')') {
-                    if (expression[index] === '\\') index += 2;
-                    else if (substitutions.has(index)) index = substitutions.get(index)!;
-                    else if (expression[index] === '$') index = skipVariable(index);
-                    else index++;
-                }
-                if (expression[index] === ')') index++;
-            }
-            return index;
-        };
+        const opaque = new Map<number, number>();
+        for (const span of [...parsed.spans, ...parsed.operands, ...parsed.comments]) opaque.set(span.start, span.end);
         let index = 0;
         while (index < expression.length) {
             const start = index;
@@ -233,26 +218,14 @@ export class TclFormatter {
             if (/\s/.test(ch)) {
                 while (index < expression.length && /\s/.test(expression[index])) index++;
                 kind = 'space';
-            } else if (substitutions.has(index)) {
-                index = substitutions.get(index)!;
-            } else if (ch === '$') {
-                index = skipVariable(index);
-            } else if (ch === '"' || ch === '{') {
-                let depth = 1;
-                index++;
-                while (index < expression.length && depth > 0) {
-                    if (expression[index] === '\\') index += 2;
-                    else if (ch === '"' && substitutions.has(index)) index = substitutions.get(index)!;
-                    else if (ch === '"' && expression[index] === '$') index = skipVariable(index);
-                    else if (expression[index] === (ch === '"' ? '"' : '}')) { depth--; index++; }
-                    else if (ch === '{' && expression[index] === '{') { depth++; index++; }
-                    else index++;
-                }
+            } else if (opaque.has(index)) {
+                if (ch === '#') kind = 'comment';
+                index = opaque.get(index)!;
             } else if (ch === '\\') {
                 index = Math.min(index + 2, expression.length);
             } else {
-                const number = expression.slice(index).match(/^(?:0[xX][0-9a-fA-F]+|0[bB][01]+|0[oO][0-7]+|(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)(?![\w.])/);
-                const operator = expression.slice(index).match(/^(?:\*\*|<<|>>|<=|>=|==|!=|&&|\|\||[+\-*/%<>&|^?:!~])/);
+                const number = expression.slice(index).match(numberLiteral);
+                const operator = expression.slice(index).match(/^(?:\*\*|<<|>>|<=|>=|==|!=|&&|\|\||[+\-*/%<>&|^?:!~]|(?:eq|ne|lt|le|gt|ge|in|ni)(?![a-zA-Z_]))/);
                 if (number) index += number[0].length;
                 else if (operator) { index += operator[0].length; kind = 'operator'; }
                 else if (ch === '(' || ch === ')') { index++; kind = ch === '(' ? 'open' : 'close'; }
@@ -277,7 +250,7 @@ export class TclFormatter {
                 result += token.text;
                 if (tokens[i + 1] && tokens[i + 1].kind !== 'space') result += ' ';
             } else result += token.text;
-            if (token.kind !== 'space') previous = token;
+            if (token.kind !== 'space' && token.kind !== 'comment') previous = token;
         }
         return result;
     }

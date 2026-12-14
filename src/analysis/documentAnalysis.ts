@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { CommandContext, commandContexts, NamespaceResolution, namespaceOf, qualifyTclName } from './procedures';
-import { getExpressionWords, getLambdaParts, getScriptWords, isStaticWord, parseTclList, TclCommand, TclWord } from '../utils/tclParser';
+import { getExpressionWords, getLambdaParts, getMethodParts, getScriptWords, isStaticWord, isTclOOClassCommand, parseTclExpressionSubstitutions, parseTclList, TclCommand, TclWord } from '../utils/tclParser';
 import { DocumentSymbolTable } from './symbolTable';
 
 export interface Parameter { name: string; defaultValue?: string; variadic: boolean; word: TclWord; }
@@ -40,7 +40,7 @@ export class DocumentAnalysis {
 
     constructor(readonly document: vscode.TextDocument) {
         this.text = document.getText();
-        this.contexts = commandContexts(this.text);
+        this.contexts = commandContexts(this.text, document.uri.toString());
         this.table = new DocumentSymbolTable(document);
         this.table.parse();
         for (const context of this.contexts) this.collect(context);
@@ -65,6 +65,7 @@ export class DocumentAnalysis {
         const w = context.command.words;
         if (!isStaticWord(w[0]) || w.some(word => word.expanded)) return;
         const name = w[0].value.replace(/^::/, '');
+        const method = context.className ? getMethodParts(w) : undefined;
         if (name === 'proc' && w.length === 4 && isStaticWord(w[1]) && w[2].kind === 'braced' && w[3].kind === 'braced') {
             this.add(context, 'procedure', w[1], qualifyTclName(w[1].value, context.namespace), w[2], w[3]);
         } else if (name === 'namespace') {
@@ -77,12 +78,12 @@ export class DocumentAnalysis {
                 const paths = parseTclList(this.text, w[2].contentStart, w[2].contentEnd);
                 if (!paths.errors.length && paths.words.every(isStaticWord)) this.resolution.paths.push({ namespace: context.namespace, paths: paths.words.map(word => qualifyTclName(word.value, context.namespace)) });
             }
-        } else if (['oo::class', 'oo::object'].includes(name) && w[1]?.value === 'create' && isStaticWord(w[2])) {
+        } else if ((isTclOOClassCommand(name) || name === 'oo::object') && w[1]?.value === 'create' && isStaticWord(w[2])) {
             const qualified = qualifyTclName(w[2].value, context.namespace);
-            this.add(context, 'class', w[2], qualified, undefined, w[3]);
+            this.add(context, 'class', w[2], qualified, undefined, name === 'oo::object' ? undefined : w[3]);
             if (name === 'oo::object') this.objects.set(qualified, qualified);
-        } else if (context.className && name === 'method' && w.length === 4 && isStaticWord(w[1]) && w[2].kind === 'braced' && w[3].kind === 'braced') {
-            this.add(context, 'method', w[1], `${context.className}#${w[1].value}`, w[2], w[3]);
+        } else if (method && method.params.kind === 'braced' && method.body.kind === 'braced') {
+            this.add(context, 'method', method.name, `${context.className}#${method.name.value}`, method.params, method.body);
         } else if (context.className && name === 'constructor' && w.length === 3) this.add(context, 'method', w[0], `${context.className}#constructor`, w[1], w[2]);
         else if (context.className && name === 'destructor' && w.length === 2) this.add(context, 'method', w[0], `${context.className}#destructor`, undefined, w[1]);
         else if (['oo::define', 'oo::objdefine'].includes(name) && isStaticWord(w[1]) && w.length > 3) {
@@ -101,7 +102,12 @@ export class DocumentAnalysis {
         candidates.sort((a, b) => b.command.start - a.command.start || a.command.end - b.command.end);
         for (const context of candidates) {
             const containing = context.command.words.find(word => word.start < offset && offset < word.end);
-            if (!includeLiteral && containing?.kind === 'braced' && ![...getScriptWords(context.command), ...getExpressionWords(context.command)].some(body => body.start === containing.start)) return undefined;
+            if (!includeLiteral && containing?.kind === 'braced') {
+                if (getExpressionWords(context.command).includes(containing)) {
+                    const { comments } = parseTclExpressionSubstitutions(this.text, containing.contentStart, containing.contentEnd);
+                    if (comments.some(comment => comment.start <= offset && offset <= comment.end)) return undefined;
+                } else if (!getScriptWords(context.command).some(body => body.start === containing.start)) return undefined;
+            }
             return context;
         }
         return undefined;

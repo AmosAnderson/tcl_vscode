@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { TCL_BUILTIN_COMMANDS } from '../data/tclCommands';
+import { definitionScope, matchBuiltin, mathContext } from './builtinSupport';
 import { analyzeDocument } from '../analysis/documentAnalysis';
 import { WorkspaceIndex } from '../analysis/workspaceIndex';
 
@@ -26,12 +26,23 @@ export class TclSignatureHelpProvider implements vscode.SignatureHelpProvider {
                 return signature;
             });
         } else {
-            const names = [words[0]?.value, `${words[0]?.value} ${words[1]?.value}`];
-            const builtin = TCL_BUILTIN_COMMANDS.filter(command => names.includes(command.name)).sort((a, b) => b.name.length - a.name.length)[0];
-            if (!builtin) return null;
-            argumentStart = builtin.name.split(/\s+/).length;
+            const math = mathContext(analysis.text, context.command, offset);
+            if (math?.call) {
+                const { fn, argument } = math.call;
+                const signature = new vscode.SignatureInformation(fn.signature, fn.description);
+                const args = fn.signature.slice(fn.name.length + 1, -1);
+                signature.parameters = args ? args.split(/,\s*/).map(label => new vscode.ParameterInformation(label)) : [];
+                result.signatures = [signature];
+                result.activeSignature = 0;
+                result.activeParameter = Math.max(0, Math.min(argument, signature.parameters.length - 1));
+                return result;
+            }
+            const match = matchBuiltin(words, definitionScope(analysis, offset));
+            if (!match) return null;
+            const builtin = match.command;
+            argumentStart = match.argumentStart;
             const signature = new vscode.SignatureInformation(builtin.signature, builtin.description);
-            const labels = builtin.signature.slice(builtin.name.length).trim().match(/\?[^?]*\?|\S+/g) ?? [];
+            const labels = builtin.signature.split(/\s+/).slice(argumentStart).join(' ').match(/\?[^?]*\?|\{[^}]*\}|\S+/g) ?? [];
             signature.parameters = labels.map(label => new vscode.ParameterInformation(label));
             result.signatures = [signature];
         }

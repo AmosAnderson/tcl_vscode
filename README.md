@@ -33,7 +33,7 @@ VS Code disables this extension in Restricted Mode. Review the workspace and its
   - Spaces inside braces and brackets
 
 ### IntelliSense and Navigation
-- **Code Completion**: 800+ command and subcommand metadata entries with signatures, user-defined procedures, variables, packages, namespaces, and snippets
+- **Code Completion**: Over 1,000 command and subcommand entries, expression functions, user-defined procedures, variables, constants, packages, namespaces, and snippets
 - **Symbol Navigation**: Document outline, go to definition, find references, workspace symbol search
 - **Hover Information**: Command documentation, variable preview, procedure arguments
 - **Signature Help**: Built-in and user-procedure signatures, defaults, and multiline active arguments
@@ -79,7 +79,7 @@ See [debugging setup and limitations](docs/DEBUGGING.md) and the [user guide](do
 Source edits preserve literal values and decline dynamic or ambiguous cases with an explanation.
 
 ### Advanced Features
-- Interpreter management (system, ActiveTcl, TclKit, versions 8.4–9.0)
+- Interpreter management (system, ActiveTcl, TclKit, versions 8.4 through 9.x)
 - Cached package completion, native Tcl version constraints, and dependency conflict/update reporting
 - Local directory/archive installation with version verification and overwrite protection
 - Project/package templates parameterized by name, namespace, and version
@@ -87,7 +87,9 @@ Source edits preserve literal values and decline dynamic or ambiguous cases with
 
 ## Supported Tcl Versions
 
-Interpreter discovery supports Tcl versions **8.4 through 9.0**. Debugging, coverage, and Inline Procedure require **Tcl 8.5 or newer**. Static editing features do not require an interpreter.
+The editor includes [Tcl 9.0](https://www.tcl-lang.org/software/tcltk/9.0.html) and [Tcl 9.1](https://github.com/tcltk/tcl/releases/tag/core-9-1-0) syntax and command help. Try `lfilter`, `timer`, `unicode`, TclOO class methods, or any of Tcl 9.1's 58 built-in expression functions. See the [Tcl 9.1 example](docs/USER_GUIDE.md#editing-tcl-91).
+
+Interpreter discovery recognizes **Tcl 8.4 through 9.x**. Debugging, coverage, and Inline Procedure require **Tcl 8.5 or newer**. Completions are available without Tcl installed and include commands from multiple versions. Select a compatible interpreter to run your code.
 
 ## Installation
 

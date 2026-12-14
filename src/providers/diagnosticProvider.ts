@@ -3,7 +3,7 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import * as fs from 'fs';
 import { createTempTclPath } from '../utils/tclUtils';
-import { getScriptWords, parseTclScript, TclCommand, walkTclCommands } from '../utils/tclParser';
+import { getExpressionWords, getScriptWords, isStaticWord, parseTclExpressionSubstitutions, parseTclScript, TclParseResult, walkTclCommands } from '../utils/tclParser';
 
 import { resolveTclInterpreter } from '../tools/executionContext';
 
@@ -62,29 +62,40 @@ export class TclDiagnosticProvider {
 
     private validateBasicSyntax(document: vscode.TextDocument, diagnostics: vscode.Diagnostic[]): void {
         const text = document.getText();
-        const scan = (start: number, end: number): void => {
-            const parsed = parseTclScript(text, start, end);
+        const scan = (parsed: TclParseResult): void => {
             for (const error of parsed.errors) {
                 const position = document.positionAt(error.offset);
                 this.addDiagnostic(diagnostics, position.line, position.character, position.character + 1,
                     error.message, vscode.DiagnosticSeverity.Error);
             }
-            const visit = (commands: TclCommand[]): void => {
-                for (const command of commands) {
-                    for (const word of command.words) visit(word.substitutions);
-                    for (const body of getScriptWords(command)) scan(body.contentStart, body.contentEnd);
+            for (const command of parsed.commands) {
+                for (const word of command.words) {
+                    if (word.substitutions.length) scan({ commands: word.substitutions, errors: [] });
                 }
-            };
-            visit(parsed.commands);
+                for (const body of getScriptWords(command)) scan(parseTclScript(text, body.contentStart, body.contentEnd));
+                // Multi-argument expr joins its words, so a single argument can be incomplete.
+                if (command.words[0].value.replace(/^::/, '') === 'expr' && command.words.length > 2) continue;
+                for (const expression of getExpressionWords(command)) {
+                    if (expression.kind === 'braced') scan(parseTclExpressionSubstitutions(text, expression.contentStart, expression.contentEnd));
+                }
+            }
         };
-        scan(0, text.length);
+        scan(parseTclScript(text));
         this.checkCommonIssues(document, diagnostics);
     }
 
     private checkCommonIssues(document: vscode.TextDocument, diagnostics: vscode.Diagnostic[]): void {
         for (const command of walkTclCommands(document.getText())) {
             const word = command.words[0];
-            const match = /^(if|while|for|foreach|switch)\{/.exec(word.value);
+            const target = command.words[1];
+            if (word.value.replace(/^::/, '') === 'const' && command.words.length === 3 && !command.words.some(item => item.expanded) &&
+                isStaticWord(target) && (target.value.includes('::') || /\(.*\)$/.test(target.value))) {
+                const range = new vscode.Range(document.positionAt(target.contentStart), document.positionAt(target.contentEnd));
+                const diagnostic = new vscode.Diagnostic(range, 'Tcl const requires an unqualified scalar variable name', vscode.DiagnosticSeverity.Warning);
+                diagnostic.source = 'tcl';
+                diagnostics.push(diagnostic);
+            }
+            const match = /^(if|while|for|foreach|lmap|lfilter|switch)\{/.exec(word.value);
             if (!match) continue;
             const position = document.positionAt(word.contentStart + match[1].length);
             this.addDiagnostic(diagnostics, position.line, position.character, position.character + 1,

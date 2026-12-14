@@ -2,6 +2,23 @@ import * as assert from 'assert';
 import { TclFormatter } from '../formatter/tclFormatter';
 
 suite('TCL Formatter Tests', () => {
+    test('preserves Tcl 9 separators and exponent signs while spacing expression operators', () => {
+        const formatter = new TclFormatter();
+        const input = 'expr {0d1_200+0x1_f+0b1_0+0o7_7+3_141.5_9e-1_2>0&&"a"lt"b"}';
+        const formatted = 'expr { 0d1_200 + 0x1_f + 0b1_0 + 0o7_7 + 3_141.5_9e-1_2 > 0 && "a" lt "b" }';
+        assert.strictEqual(formatter.format(input), formatted);
+        assert.strictEqual(formatter.format(formatted), formatted);
+    });
+
+    test('preserves Tcl 9 expression comments without interpreting their contents', () => {
+        for (const text of ['expr {1+2# a+b [not code] $x}', 'expr {1+2 # " [a+b]\n + 3}', 'expr {1+2# "unterminated}']) {
+            const formatted = new TclFormatter().format(text);
+            assert.ok(formatted.includes('1 + 2'));
+            assert.ok(formatted.includes(text.slice(text.indexOf('#')).split('\n')[0]));
+            assert.strictEqual(new TclFormatter().format(formatted), formatted);
+        }
+    });
+
     let formatter: TclFormatter;
 
     setup(() => {

@@ -4,6 +4,9 @@ import { TclFormatter } from '../formatter/tclFormatter';
 
 suite('Formatter semantics', () => {
     const fixtures: [string, string][] = [
+        ['Tcl 9 numeric separators, comments and string comparisons', 'if {[package vcompare [info patchlevel] 9.0]>=0} {puts [expr {0d1_000+2_5.3_4e-0_2 # +[ignored]\n+("a"lt"b")}]}\n'],
+        ['Tcl 9 array iteration and class methods', 'if {[package vcompare [info patchlevel] 9.0]>=0} {array set data {one 1}; array for {key value} data {puts "$key=$value"}; oo::singleton create TestSingleton {classmethod twice {n} {expr {2*$n}}}; puts [TestSingleton twice 5]}\n'],
+        ['Tcl 9.1 list filters and timers', 'if {[llength [info commands lfilter]]} {const threshold 2; puts [lfilter item {1 2 3} {expr {$item>$threshold}}]; timer idle {set finished yes}; vwait finished; puts $finished}\n'],
         ['significant braced whitespace', 'set s {  hello  }\nputs [string length $s]\nputs [string length { }]\n'],
         ['nested literal values', 'if {1} {puts {hello}; puts [list {a} { b }]}\n'],
         ['quoted control-like text', 'puts "if {1} {hello}"\nputs "if{a}"\nputs foo{bar}\n'],

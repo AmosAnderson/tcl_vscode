@@ -42,7 +42,7 @@ After installation, the extension automatically activates when you open any TCL 
 - String interpolation and escape sequences
 
 ### ✨ IntelliSense
-- **Auto-completion**: 800+ command/subcommand metadata entries, workspace procedures, variables, namespaces, and package names
+- **Auto-completion**: Over 1,000 command and subcommand entries, expression functions, workspace procedures, variables, constants, namespaces, and package names
 - **Hover Information**: Command documentation, procedure arguments, and statically known variable previews
 - **Signature Help**: Parameter hints while typing, with active-argument highlighting
 - **Go to Definition**: Navigate to procedure definitions (F12)
@@ -102,6 +102,27 @@ Example:
 # Type 'pu' and press Ctrl+Space
 puts "Hello World"  # Auto-completes to 'puts'
 ```
+
+#### Editing Tcl 9.1
+
+For execution, choose a Tcl 9.1 interpreter with `tcl.interpreter.path`. Check any separate overrides for the REPL, tests, and debugger. Run `puts [info patchlevel]` to see the exact interpreter version. The editor offers Tcl 9 commands even when you are using an older interpreter.
+
+```tcl
+package require Tcl 9.1
+const threshold 0d2
+set values [lfilter n [lseq 1 to 5] {
+    expr {$n > $threshold}
+}]
+puts $values                         ;# 3 4 5
+puts [expr {fma(2, 3, cbrt(8))}]     ;# 8.0
+puts [unicode tonfc "Cafe\u0301"]     ;# Café
+timer in 1 ms {set finished 1}
+vwait finished
+```
+
+Use Ctrl+Space after `unicode` or `timer sleep` to browse subcommands. Inside a braced expression, try completing `fm` and typing arguments to see the current parameter. The `lfilter` body is a Tcl script and must return a boolean. Select the `lfilter` snippet for a starting point.
+
+Tcl 9 accepts digit separators and treats leading-zero integers as decimal. Use an explicit octal prefix such as `0o10` when you mean octal. Formatting preserves numeric spellings so that editing a script does not change the value seen by an older interpreter.
 
 #### Hover Information
 Hover over any TCL command to see:

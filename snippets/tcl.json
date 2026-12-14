@@ -340,6 +340,131 @@
     ],
     "description": "tcltest test case boilerplate"
   },
+  "Tcl Constant": {
+    "prefix": "const",
+    "body": [
+      "const ${1:LIMIT} ${2:1_000}"
+    ],
+    "description": "Declare a constant (Tcl 9.0+)"
+  },
+  "Numeric Sequence": {
+    "prefix": "lseq",
+    "body": [
+      "set ${1:values} [lseq ${2:1} to ${3:10} by ${4:1}]"
+    ],
+    "description": "Build an inclusive arithmetic sequence (Tcl 9.0+)"
+  },
+  "Array Iteration": {
+    "prefix": "array_for",
+    "body": [
+      "array for {${1:key} ${2:value}} ${3:items} {",
+      "\tputs \"\\$${1:key} = \\$${2:value}\"",
+      "\t${0}",
+      "}"
+    ],
+    "description": "Iterate over array keys and values (Tcl 9.0+)"
+  },
+  "Dictionary Lookup with Default": {
+    "prefix": "dict_getdef",
+    "body": [
+      "set ${1:value} [dict getdef ${2:\\$settings} ${3:timeout} ${4:30}]"
+    ],
+    "description": "Look up a dictionary key with a fallback value (Tcl 9.0+)"
+  },
+  "Read File by Line": {
+    "prefix": "foreachLine",
+    "body": [
+      "foreachLine ${1:line} ${2:\\$filename} {",
+      "\tputs \\$${1:line}",
+      "\t${0}",
+      "}"
+    ],
+    "description": "Read a text file one line at a time (Tcl 9.0+)"
+  },
+  "TclOO Configurable Class": {
+    "prefix": "oo_configurable",
+    "body": [
+      "oo::configurable create ${1:Options} {",
+      "\tproperty ${2:color}",
+      "\tconstructor args {",
+      "\t\tmy configure -${2:color} ${3:blue} {*}\\$args",
+      "\t}",
+      "\t${0}",
+      "}"
+    ],
+    "description": "Create a class with a configurable property and default value (Tcl 9.0+)"
+  },
+  "TclOO Class Method": {
+    "prefix": "oo_classmethod",
+    "body": [
+      "classmethod ${1:createDefault} {${2:args}} {",
+      "\treturn [my new {*}\\$${2:args}]",
+      "}"
+    ],
+    "description": "Define a factory method in a TclOO class (Tcl 9.0+)"
+  },
+  "TclOO Private Method": {
+    "prefix": "oo_private_method",
+    "body": [
+      "private method ${1:helper} {${2:args}} {",
+      "\t${0}",
+      "}"
+    ],
+    "description": "Define a private method in a TclOO class (Tcl 9.0+)"
+  },
+  "Filter List": {
+    "prefix": "lfilter",
+    "body": [
+      "set ${1:selected} [lfilter ${2:item} ${3:\\$items} {",
+      "\texpr {\\$${2:item} ${4:> 0}}",
+      "}]"
+    ],
+    "description": "Keep each item for which the body returns true (Tcl 9.1+)"
+  },
+  "Schedule Timer": {
+    "prefix": "timer_in",
+    "body": [
+      "set ${1:timerId} [timer in ${2:100} ${3|ms,us,s|} {",
+      "\t${0:# callback}",
+      "}]"
+    ],
+    "description": "Schedule a callback after a monotonic delay in the event loop (Tcl 9.1+)"
+  },
+  "Normalize Unicode": {
+    "prefix": "unicode",
+    "body": [
+      "set ${1:normalized} [unicode ${2|tonfc,tonfd,tonfkc,tonfkd|} ${3:\\$text}]"
+    ],
+    "description": "Normalize Unicode text (Tcl 9.1+)"
+  },
+  "Integer Quotient and Remainder": {
+    "prefix": "divmod",
+    "body": [
+      "lassign [divmod ${1:\\$dividend} ${2:\\$divisor}] ${3:quotient} ${4:remainder}"
+    ],
+    "description": "Compute the integer quotient and remainder together (Tcl 9.1+)"
+  },
+  "Integer Switch": {
+    "prefix": "switch_integer",
+    "body": [
+      "switch -integer -- ${1:\\$value} {",
+      "\t${2:0} {",
+      "\t\t${3:# matched integer}",
+      "\t}",
+      "\tdefault {",
+      "\t\t${0:# fallback}",
+      "\t}",
+      "}"
+    ],
+    "description": "Dispatch by integer value (Tcl 9.1+)"
+  },
+  "Variable Substitution": {
+    "prefix": "subst_variables",
+    "body": [
+      "set ${1:result} [subst -variables ${2:\\$template}]"
+    ],
+    "description": "Expand variables in a trusted template (Tcl 9.1+)"
+  },
   "Procedure Definition": {
     "prefix": "proc",
     "body": [

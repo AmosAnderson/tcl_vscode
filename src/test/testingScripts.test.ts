@@ -50,6 +50,24 @@ suite('Tcl test and coverage execution', () => {
         assert.match(result.stdout, /Total\s+1\s+Passed\s+1/);
     });
 
+    test('preserves tcltest iteration counts when selecting a single test', function () {
+        if (execute('package require tcltest\n::tcltest::configure -iterations 1').status !== 0) this.skip();
+        const file = write('repeated.test', [
+            'package require tcltest',
+            '::tcltest::configure -iterations 3',
+            'set n 0',
+            '::tcltest::test repeated {selected} -body {incr n; return -level 0 ok} -result ok',
+            '::tcltest::test other {unselected} -body {error UNSELECTED}',
+            'puts "ran $n times"',
+            '::tcltest::cleanupTests'
+        ].join('\n'));
+        const result = execute(createTestExecutionScript(file, 'repeated', 'tcltest'));
+        assert.strictEqual(result.status, 0, result.stderr + result.stdout);
+        assert.ok(result.stdout.includes(TEST_RESULT_PREFIX + 'passed'), result.stdout);
+        assert.match(result.stdout, /ran 3 times/);
+        assert.doesNotMatch(result.stdout, /UNSELECTED/);
+    });
+
     test('retains a selected assertion failure after counters are cleared', () => {
         const file = write('sample.test', declarations);
         const result = execute(createTestExecutionScript(file, 'beta-1.0', 'tcltest'));
@@ -129,6 +147,26 @@ suite('Tcl test and coverage execution', () => {
         assert.match(report, /^LINE:16:0$/m);
         assert.ok(!/^LINE:2:/m.test(report), 'Multiline literal content is not executable');
         assert.ok(!fs.existsSync(path.join(directory, 'coverage.dat')), 'No stale shared coverage file');
+    });
+
+    test('coverage preserves Tcl 9.1 filtering, timers, child interpreter variables and substitutions', function () {
+        if (execute('package require Tcl 9.1').status !== 0) this.skip();
+        const file = write('modern.tcl', [
+            'const threshold 0d2',
+            'set selected [lfilter n [lseq 1 to 4] {expr {$n > $threshold}}]',
+            'set child [interp create -safe]',
+            'interp set $child items $selected',
+            'set text [interp set $child items]',
+            'interp delete $child',
+            'switch -integer [llength $text] { 0x2 {set result [subst -variables {items=$text}]} }',
+            'timer in 0 ms {set done 1}',
+            'vwait done',
+            'puts [list $result [regexp {4\\z} $text] [divmod 17 5]]'
+        ].join('\n'));
+        const covered = execute(createCoverageExecutionScript([file], [directory]));
+        assert.strictEqual(covered.status, 0, covered.stderr + covered.stdout);
+        assert.strictEqual(covered.stdout.split(COVERAGE_BEGIN)[0].trim(), '{items=3 4} 1 {3 2}');
+        assert.match(covered.stdout, /^LINE:10:[1-9]\d*$/m);
     });
 
     test('coverage compiles uncalled procedure bodies without evaluating substitutions', () => {

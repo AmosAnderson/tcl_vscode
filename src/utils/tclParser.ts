@@ -14,6 +14,12 @@ export interface TclWord {
 export interface TclCommand { start: number; end: number; words: TclWord[]; }
 export interface TclParseError { offset: number; message: string; }
 export interface TclParseResult { commands: TclCommand[]; errors: TclParseError[]; }
+export interface TclSpan { start: number; end: number; }
+export interface TclExpressionResult extends TclParseResult {
+    spans: TclSpan[];
+    comments: TclSpan[];
+    operands: TclSpan[];
+}
 
 // Tcl's word separators are ASCII. Use the same set when skipping separators
 // and scanning bare words so that a non-ASCII space always advances the parser.
@@ -67,20 +73,41 @@ class Parser {
         return commands;
     }
 
-    expressionSubstitutions(): { commands: TclCommand[]; spans: { start: number; end: number }[] } {
+    expressionSubstitutions(): TclExpressionResult {
         const word: TclWord = { start: this.pos, end: this.end, contentStart: this.pos, contentEnd: this.end, kind: 'bare', text: '', value: '', substitutions: [], commandSubstitutions: [] };
-        let inQuote = false;
+        const comments: TclSpan[] = [], operands: TclSpan[] = [];
         while (this.pos < this.end) {
-            if (this.text[this.pos] === '"') { inQuote = !inQuote; this.pos++; }
-            else if (this.text[this.pos] === '\\') this.pos = Math.min(this.pos + 2, this.end);
-            else if (this.text[this.pos] === '[') this.substitution(word);
-            else if (this.text[this.pos] === '$') this.variable(word);
-            else if (this.text[this.pos] === '{' && !inQuote) {
-                // Literal operands inside expressions do not perform substitutions.
-                this.word(true, false);
-            } else this.pos++;
+            const start = this.pos;
+            switch (this.text[this.pos]) {
+                case '#':
+                    // TIP 582: a comment can follow any expression token. Backslash-newline
+                    // substitution in the enclosing braced word happens before expr runs.
+                    while (this.pos < this.end && this.text[this.pos] !== '\n') {
+                        if (this.text[this.pos] === '\\') this.pos = Math.min(this.pos + (this.continuationLength() || 2), this.end);
+                        else this.pos++;
+                    }
+                    comments.push({ start, end: this.pos });
+                    continue;
+                case '\\': this.pos = Math.min(this.pos + 2, this.end); continue;
+                case '[': this.substitution(word); continue;
+                case '$': this.variable(word); break;
+                case '{': this.bracedValue(); break;
+                case '"':
+                    this.pos++;
+                    while (this.pos < this.end && this.text[this.pos] !== '"') {
+                        if (this.text[this.pos] === '\\') this.pos = Math.min(this.pos + 2, this.end);
+                        else if (this.text[this.pos] === '[') this.substitution(word);
+                        else if (this.text[this.pos] === '$') this.variable(word);
+                        else this.pos++;
+                    }
+                    if (this.pos < this.end) this.pos++;
+                    else this.error(start, 'Unclosed string literal');
+                    break;
+                default: this.pos++; continue;
+            }
+            operands.push({ start, end: this.pos });
         }
-        return { commands: word.substitutions, spans: word.commandSubstitutions };
+        return { commands: word.substitutions, spans: word.commandSubstitutions, comments, operands, errors: this.errors };
     }
 
     list(): TclWord[] {
@@ -124,6 +151,21 @@ class Parser {
         else this.error(start, 'Unclosed array index');
     }
 
+    // Expression operands may immediately precede an operator. Only script/list
+    // words require a separator after the closing brace.
+    private bracedValue(): number {
+        const open = this.pos++;
+        let depth = 1;
+        while (this.pos < this.end && depth) {
+            const ch = this.text[this.pos++];
+            if (ch === '\\') this.pos = Math.min(this.pos + 1, this.end);
+            else if (ch === '{') depth++;
+            else if (ch === '}') depth--;
+        }
+        if (depth) this.error(open, 'Unclosed brace');
+        return this.pos - (depth === 0 ? 1 : 0);
+    }
+
     private word(list: boolean, bracket: boolean): TclWord {
         const start = this.pos;
         const expanded = !list && this.text.startsWith('{*}', this.pos) && this.pos + 3 < this.end &&
@@ -133,16 +175,7 @@ class Parser {
         const kind = first === '{' ? 'braced' : first === '"' ? 'quoted' : 'bare';
         const word: TclWord = { start, end: start, contentStart: this.pos + (kind === 'bare' ? 0 : 1), contentEnd: start, kind, text: '', value: '', expanded, substitutions: [], commandSubstitutions: [] };
         if (kind === 'braced') {
-            const open = this.pos++;
-            let depth = 1;
-            while (this.pos < this.end && depth) {
-                const ch = this.text[this.pos++];
-                if (ch === '\\') this.pos = Math.min(this.pos + 1, this.end);
-                else if (ch === '{') depth++;
-                else if (ch === '}') depth--;
-            }
-            word.contentEnd = this.pos - (depth === 0 ? 1 : 0);
-            if (depth) this.error(open, 'Unclosed brace');
+            word.contentEnd = this.bracedValue();
         } else {
             if (kind === 'quoted') this.pos++;
             let closed = kind === 'bare';
@@ -176,10 +209,8 @@ export function parseTclScript(text: string, start = 0, end = text.length): TclP
     const parser = new Parser(text, start, end);
     return { commands: parser.script(), errors: parser.errors };
 }
-export function parseTclExpressionSubstitutions(text: string, start = 0, end = text.length): TclParseResult & { spans: { start: number; end: number }[] } {
-    const parser = new Parser(text, start, end);
-    const result = parser.expressionSubstitutions();
-    return { ...result, errors: parser.errors };
+export function parseTclExpressionSubstitutions(text: string, start = 0, end = text.length): TclExpressionResult {
+    return new Parser(text, start, end).expressionSubstitutions();
 }
 export function parseTclList(text: string, start = 0, end = text.length): { words: TclWord[]; errors: TclParseError[] } {
     const parser = new Parser(text, start, end);
@@ -223,32 +254,78 @@ function ifParts(words: TclWord[]): { expressions: TclWord[]; scripts: TclWord[]
     return { expressions, scripts };
 }
 
+/** Built-in metaclasses with the same creation script convention as oo::class. */
+export function isTclOOClassCommand(name: string): boolean {
+    return ['oo::class', 'oo::abstract', 'oo::singleton', 'oo::configurable'].includes(name.replace(/^::/, ''));
+}
+
+export function isAnonymousClassDefinition(words: TclWord[]): boolean {
+    return words.length === 3 && isStaticWord(words[0]) && isTclOOClassCommand(words[0].value) &&
+        words[0].value.replace(/^::/, '') !== 'oo::class' && words[1].value === 'new' && words[2].kind === 'braced' &&
+        !words.some(word => word.expanded);
+}
+
+export function getMethodParts(words: TclWord[]): { name: TclWord; params: TclWord; body: TclWord; classMethod: boolean } | undefined {
+    const first = words[0]?.value === 'private' ? 1 : 0;
+    const kind = words[first]?.value.replace(/^::/, '');
+    if (kind !== 'method' && kind !== 'classmethod') return;
+    const name = words[first + 1];
+    const option = words.length === first + 5 && kind === 'method' && ['-export', '-unexport', '-private'].includes(words[first + 2].value);
+    if (!isStaticWord(name) || (!option && words.length !== first + 4)) return;
+    const params = words[words.length - 2], body = words[words.length - 1];
+    return { name, params, body, classMethod: kind === 'classmethod' };
+}
+
 /** Statically identifiable script arguments; unrecognized commands are opaque. */
 export function getScriptWords(command: TclCommand): TclWord[] {
     const w = command.words;
     if (!isStaticWord(w[0]) || w.some(word => word.expanded)) return [];
     const name = w[0].value.replace(/^::/, '');
+    if (isTclOOClassCommand(name)) {
+        if (isAnonymousClassDefinition(w)) return [w[2]];
+        return w[1]?.value === 'create' && isStaticWord(w[2]) && w.length === 4 && w[3].kind === 'braced' ? [w[3]] : [];
+    }
     let result: TclWord[] = [];
     switch (name) {
         case 'proc': result = w.length === 4 ? [w[3]] : []; break;
         case 'namespace': if (w[1]?.value === 'eval' && w.length === 4) result = [w[3]]; break;
-        case 'oo::class': case 'oo::object':
-            if (w[1]?.value === 'create' && isStaticWord(w[2]) && w.length === 4) result = [w[3]];
-            break;
         case 'oo::define': case 'oo::objdefine':
             if (isStaticWord(w[1]) && w.length === 3) result = [w[2]];
-            else if (w[2]?.value === 'method' && w.length === 6) result = [w[5]];
-            else if (w[2]?.value === 'constructor' && w.length === 5) result = [w[4]];
-            else if (w[2]?.value === 'destructor' && w.length === 4) result = [w[3]];
+            else if (isStaticWord(w[1]) && ['method', 'classmethod', 'private', 'constructor', 'destructor', 'initialise', 'initialize'].includes(w[2]?.value)) {
+                return getScriptWords({ ...command, words: w.slice(2) });
+            }
             break;
-        case 'method': if (w.length === 4) result = [w[3]]; break;
+        case 'private': case 'method': case 'classmethod': {
+            const method = getMethodParts(w);
+            if (method) result = [method.body];
+            else if (name === 'private' && w.length === 2) result = [w[1]];
+            break;
+        }
         case 'constructor': if (w.length === 3) result = [w[2]]; break;
-        case 'destructor': if (w.length === 2) result = [w[1]]; break;
+        case 'destructor': case 'initialise': case 'initialize': if (w.length === 2) result = [w[1]]; break;
         case 'apply': { const lambda = getLambdaParts(command); if (lambda.length) result = [lambda[1]]; break; }
         case 'if': result = ifParts(w).scripts; break;
         case 'while': if (w[2]) result = [w[2]]; break;
         case 'for': result = [w[1], w[3], w[4]].filter(Boolean); break;
-        case 'foreach': case 'lmap': if (w.length >= 4) result = [w[w.length - 1]]; break;
+        case 'foreach': case 'lmap': case 'lfilter':
+            if (w.length >= 4 && w.length % 2 === 0) result = [w[w.length - 1]];
+            break;
+        case 'foreachLine': if (w.length === 4) result = [w[3]]; break;
+        case 'array': if (w[1]?.value === 'for' && w.length === 5) result = [w[4]]; break;
+        case 'timer':
+            if (w[1]?.value === 'idle' && w.length === 3) result = [w[2]];
+            else if (['in', 'at'].includes(w[1]?.value) && w.length === 5) result = [w[4]];
+            break;
+        case 'timerate': {
+            let i = 1;
+            while (w[i]?.value.startsWith('-')) {
+                const option = w[i++].value;
+                if (option === '-overhead') i++;
+                else if (option !== '-direct' && option !== '-calibrate') return [];
+            }
+            if (w[i] && w.length - i <= 3) result = [w[i]];
+            break;
+        }
         case 'catch': case 'time': if (w[1]) result = [w[1]]; break;
         case 'try':
             if (w[1]) result.push(w[1]);
@@ -261,6 +338,7 @@ export function getScriptWords(command: TclCommand): TclWord[] {
             break;
         case 'dict':
             if (['for', 'map', 'update', 'with'].includes(w[1]?.value) && w.length > 3) result = [w[w.length - 1]];
+            else if (w[1]?.value === 'filter' && w[3]?.value === 'script' && w.length === 6) result = [w[5]];
             break;
         case 'switch': {
             let i = 1;

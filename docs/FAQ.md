@@ -8,7 +8,7 @@ This document describes TCL Syntax **0.9.1**. See the [user guide](USER_GUIDE.md
 
 VS Code **1.146.0** or newer is required. Node.js **22.12+** is needed only when building the extension from source; **24 LTS** is recommended.
 
-Interpreter discovery recognizes Tcl **8.4 through 9.0**. Debugging, coverage, and Inline Procedure require **Tcl 8.5+**. Static editing features do not require an interpreter. TclOO, Tk, Expect, and Thread programs also require the corresponding capabilities in the interpreter used to execute them. Interpreter discovery does not imply that every feature has been runtime-tested on every Tcl version and platform.
+Interpreter discovery recognizes Tcl **8.4 through 9.x**. Debugging, coverage, and Inline Procedure require **Tcl 8.5+**. Static editing features include [Tcl 9.1](USER_GUIDE.md#editing-tcl-91) and work without an interpreter. If a suggested command fails at runtime, check `puts [info patchlevel]` in the selected interpreter. TclOO, Tk, Expect, and Thread programs also require the corresponding capabilities in that interpreter.
 
 ### How do I install version 0.9.1?
 

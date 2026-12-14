@@ -4,7 +4,7 @@ import { TCL_BUILTIN_COMMANDS } from '../data/tclCommands';
 import { SymbolTableCache } from '../analysis/symbolTableCache';
 import { DocumentSymbolTable } from '../analysis/symbolTable';
 import { commandContexts, procedureDeclarations, resolveProcedureName } from '../analysis/procedures';
-import { isStaticWord } from '../utils/tclParser';
+import { isStaticWord, isTclOOClassCommand } from '../utils/tclParser';
 import { WorkspaceIndex } from '../analysis/workspaceIndex';
 import { featureSymbolAt } from '../providers/languageFeatures';
 
@@ -125,7 +125,7 @@ export class TclRenameProvider implements vscode.RenameProvider {
         if (!/^[\p{L}\p{M}_][\p{L}\p{M}\p{N}_]*$/u.test(newName)) throw new Error('Rename within the current class or namespace using a single identifier');
         const declaration = candidates[0].declaration;
         if (declaration.kind === 'method' && ['constructor', 'destructor'].includes(declaration.name)) throw new Error('Constructors and destructors have fixed names');
-        if (declaration.kind === 'class' && declaration.command.words[0].value.replace(/^::/, '') !== 'oo::class') throw new Error('Only statically declared classes can be renamed');
+        if (declaration.kind === 'class' && !isTclOOClassCommand(declaration.command.words[0].value)) throw new Error('Only statically declared classes can be renamed');
         const prefix = declaration.kind === 'method' ? declaration.qualifiedName.slice(0, declaration.qualifiedName.lastIndexOf('#') + 1) : declaration.qualifiedName.slice(0, declaration.qualifiedName.lastIndexOf('::') + 2);
         const target = prefix + newName;
         if (target !== declaration.qualifiedName && index.getDeclarations(document).some(item => item.declaration.qualifiedName === target)) throw new Error('The target name already exists');
@@ -188,7 +188,7 @@ export class TclRenameProvider implements vscode.RenameProvider {
         }
 
         // Command after control structure keywords
-        const controlKeywords = /\b(if|while|for|foreach|catch|switch)\s*\{[^}]*$/;
+        const controlKeywords = /\b(if|while|for|foreach|lmap|lfilter|catch|switch)\s*\{[^}]*$/;
         if (controlKeywords.test(beforeWord)) {
             return true;
         }

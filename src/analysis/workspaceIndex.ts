@@ -1,15 +1,15 @@
 import * as vscode from 'vscode';
 import { analyzeDocument, Declaration, DocumentAnalysis, invalidateAnalysis } from './documentAnalysis';
 import { CommandContext, NamespaceResolution, qualifyTclName, resolveProcedureName } from './procedures';
-import { isStaticWord, TclWord } from '../utils/tclParser';
+import { getMethodParts, isStaticWord, TclWord } from '../utils/tclParser';
 import { SymbolEntry } from './symbolTable';
 
 export interface IndexedProcedure { name: string; qualifiedName: string; params: string[]; line: number; uri: vscode.Uri; namespace: string; declaration?: Declaration; }
 export interface IndexedNamespace { name: string; qualifiedName: string; line: number; uri: vscode.Uri; }
-export interface IndexedVariable { name: string; line: number; uri: vscode.Uri; scope: 'global' | 'namespace'; qualifiedName?: string; }
+export interface IndexedVariable { name: string; line: number; uri: vscode.Uri; scope: 'global' | 'namespace'; qualifiedName?: string; isConstant?: boolean; }
 export interface FileSymbols { procedures: IndexedProcedure[]; namespaces: IndexedNamespace[]; variables: IndexedVariable[]; lastModified: number; analysis?: DocumentAnalysis; }
 export interface IndexedDeclaration { analysis: DocumentAnalysis; declaration: Declaration; }
-export interface ResolvedCall { target: string; word: TclWord; argumentStart: number; }
+export interface ResolvedCall { target: string; word: TclWord; argumentStart: number; classTarget?: string; }
 export interface SymbolOccurrence { uri: vscode.Uri; range: vscode.Range; declaration: boolean; }
 interface ResolutionEnvironment {
     key: string;
@@ -19,6 +19,7 @@ interface ResolutionEnvironment {
     names: Set<string>;
     classes: Set<string>;
     methods: Set<string>;
+    classMethods: Set<string>;
     objects: Map<string, Set<string>>;
     variableObjects: Map<string, Set<string>>;
     superclasses: Map<string, string[]>;
@@ -153,7 +154,7 @@ export class WorkspaceIndex implements vscode.Disposable {
             analysis, lastModified: Date.now(),
             procedures: analysis.declarations.filter(declaration => declaration.kind === 'procedure').map(declaration => ({ name: declaration.name, qualifiedName: declaration.qualifiedName, params: declaration.parameters.map(parameter => parameter.name), line: analysis.document.positionAt(declaration.nameWord.start).line, uri: analysis.document.uri, namespace: declaration.namespace, declaration })),
             namespaces: analysis.declarations.filter(declaration => declaration.kind === 'namespace').map(declaration => ({ name: declaration.name, qualifiedName: declaration.qualifiedName, line: analysis.document.positionAt(declaration.nameWord.start).line, uri: analysis.document.uri })),
-            variables: analysis.table.getAllSymbols().filter(symbol => symbol.qualifiedName && symbol.kind !== 'procedure').map(symbol => ({ name: symbol.name, qualifiedName: symbol.qualifiedName, line: symbol.range.start.line, uri: analysis.document.uri, scope: symbol.scope === 'global' ? 'global' : 'namespace' })),
+            variables: analysis.table.getAllSymbols().filter(symbol => symbol.qualifiedName && symbol.kind !== 'procedure').map(symbol => ({ name: symbol.name, qualifiedName: symbol.qualifiedName, isConstant: symbol.isConstant, line: symbol.range.start.line, uri: analysis.document.uri, scope: symbol.scope === 'global' ? 'global' : 'namespace' })),
         };
     }
     getAnalyses(current?: vscode.TextDocument): DocumentAnalysis[] {
@@ -184,6 +185,7 @@ export class WorkspaceIndex implements vscode.Disposable {
         const names = new Set(declarations.filter(item => item.declaration.kind === 'procedure').map(item => item.declaration.qualifiedName));
         const classes = new Set(declarations.filter(item => item.declaration.kind === 'class').map(item => item.declaration.qualifiedName));
         const methods = new Set(declarations.filter(item => item.declaration.kind === 'method').map(item => item.declaration.qualifiedName));
+        const classMethods = new Set(declarations.filter(item => item.declaration.kind === 'method' && getMethodParts(item.declaration.command.words)?.classMethod).map(item => item.declaration.qualifiedName));
         const objects = new Map<string, Set<string>>();
         const variableObjects = new Map<string, Set<string>>();
         const superclasses = new Map<string, string[]>();
@@ -195,7 +197,7 @@ export class WorkspaceIndex implements vscode.Disposable {
                 if (creation.className && words[0]?.value === 'superclass' && words.slice(1).every(isStaticWord)) {
                     superclasses.set(creation.className, words.slice(1).map(word => resolveProcedureName(word.value, creation.namespace, classes, resolution)).filter((name): name is string => !!name));
                 }
-                if (words[0]?.value.replace(/^::/, '') === 'set' && words.length === 3 && isStaticWord(words[1])) {
+                if (['set', 'const'].includes(words[0]?.value.replace(/^::/, '')) && words.length === 3 && isStaticWord(words[1])) {
                     const symbol = analysis.table.getSymbolAt(analysis.document.positionAt(words[1].contentStart));
                     if (symbol) {
                         const key = this.bindingKey(analysis, symbol);
@@ -211,7 +213,7 @@ export class WorkspaceIndex implements vscode.Disposable {
                 if (className) object(qualifyTclName(words[2].value, creation.namespace), className);
             }
         }
-        return this.semanticCache = { key, analyses, declarations, resolution, names, classes, methods, objects, variableObjects, superclasses };
+        return this.semanticCache = { key, analyses, declarations, resolution, names, classes, methods, classMethods, objects, variableObjects, superclasses };
     }
     private bindingKey(analysis: DocumentAnalysis, symbol: SymbolEntry): string { return symbol.qualifiedName ?? `${analysis.document.uri}#${analysis.document.offsetAt(symbol.range.start)}`; }
     private receiver(context: CommandContext, environment: ResolutionEnvironment, analysis?: DocumentAnalysis): string | undefined {
@@ -238,9 +240,13 @@ export class WorkspaceIndex implements vscode.Disposable {
     resolveCall(context: CommandContext, current?: vscode.TextDocument): ResolvedCall | undefined { return this.resolveWith(context, this.environment(current), current ? analyzeDocument(current) : undefined); }
     getMethodsForReceiver(context: CommandContext, current?: vscode.TextDocument): Declaration[] {
         const environment = this.environment(current);
-        const receiver = this.receiver(context, environment, current ? analyzeDocument(current) : undefined);
+        const word = context.command.words[0];
+        const instance = this.receiver(context, environment, current ? analyzeDocument(current) : undefined);
+        const receiver = instance ?? (isStaticWord(word) ? resolveProcedureName(word.value, context.namespace, environment.classes, environment.resolution) : undefined);
         if (!receiver) return [];
-        return environment.declarations.filter(item => item.declaration.kind === 'method' && this.methodTarget(receiver, item.declaration.name, environment) === item.declaration.qualifiedName).map(item => item.declaration);
+        return environment.declarations.filter(({ declaration }) => declaration.kind === 'method' &&
+            (instance || environment.classMethods.has(declaration.qualifiedName)) &&
+            this.methodTarget(receiver, declaration.name, environment) === declaration.qualifiedName).map(item => item.declaration);
     }
     private resolveWith(context: CommandContext, environment: ResolutionEnvironment, analysis?: DocumentAnalysis): ResolvedCall | undefined {
         const w = context.command.words;
@@ -251,6 +257,10 @@ export class WorkspaceIndex implements vscode.Disposable {
         if (className && (w[1]?.value === 'new' || w[1]?.value === 'create')) return { target: className, word: w[0], argumentStart: w[1].value === 'create' ? 3 : 2 };
         if (!isStaticWord(w[1])) return undefined;
         const receiver = this.receiver(context, environment, analysis);
+        if (!receiver && className) {
+            const target = this.methodTarget(className, w[1].value, environment);
+            if (target && environment.classMethods.has(target)) return { target, word: w[1], argumentStart: 2, classTarget: className };
+        }
         const target = receiver ? this.methodTarget(receiver, w[1].value, environment) : undefined;
         return target ? { target, word: w[1], argumentStart: 2 } : undefined;
     }
@@ -265,6 +275,7 @@ export class WorkspaceIndex implements vscode.Disposable {
                 const call = this.resolveWith(context, environment, analysis);
                 if (call) add(call.target, { uri: analysis.document.uri, range: analysis.range(call.word.contentStart, call.word.contentEnd), declaration: false });
                 const words = context.command.words;
+                if (call?.classTarget) add(call.classTarget, { uri: analysis.document.uri, range: analysis.range(words[0].contentStart, words[0].contentEnd), declaration: false });
                 const name = words[0]?.value.replace(/^::/, '');
                 const classWords = ['oo::define', 'oo::objdefine'].includes(name) ? words.slice(1, 2) : name === 'superclass' && context.className ? words.slice(1) : [];
                 for (const word of classWords) if (isStaticWord(word)) {

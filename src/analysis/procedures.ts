@@ -1,4 +1,4 @@
-import { getScriptWords, getExpressionWords, getLambdaParts, parseTclExpressionSubstitutions, isStaticWord, parseTclScript, TclCommand, TclWord } from '../utils/tclParser';
+import { getScriptWords, getExpressionWords, getLambdaParts, parseTclExpressionSubstitutions, isAnonymousClassDefinition, isStaticWord, isTclOOClassCommand, parseTclScript, TclCommand, TclWord } from '../utils/tclParser';
 
 export interface CommandContext { command: TclCommand; namespace: string; className?: string; }
 export interface ProcedureDeclaration extends CommandContext {
@@ -16,7 +16,17 @@ export function qualifyTclName(name: string, namespace: string): string {
     return (name.startsWith('::') ? name : `${namespace === '::' ? '' : namespace}::${name}`).replace(/:{2,}/g, '::');
 }
 export function namespaceOf(name: string): string { return name.slice(0, name.lastIndexOf('::')) || '::'; }
-export function commandContexts(text: string): CommandContext[] {
+/** Keep anonymous class members local to their declaration, including across files. */
+export function definitionClass(command: TclCommand, namespace: string, documentKey: string): string | undefined {
+    const w = command.words;
+    if (!isStaticWord(w[0]) || w.some(word => word.expanded)) return;
+    const name = w[0].value.replace(/^::/, '');
+    if (isAnonymousClassDefinition(w)) return `::(anonymous@${documentKey}:${command.start})`;
+    const word = isTclOOClassCommand(name) && w[1]?.value === 'create' ? w[2] : ['oo::define', 'oo::objdefine'].includes(name) ? w[1] : undefined;
+    return isStaticWord(word) ? qualifyTclName(word.value, namespace) : undefined;
+}
+
+export function commandContexts(text: string, documentKey = ''): CommandContext[] {
     const result: CommandContext[] = [];
     const visit = (commands: TclCommand[], namespace: string, className?: string): void => {
         for (const command of commands) {
@@ -29,8 +39,8 @@ export function commandContexts(text: string): CommandContext[] {
             let innerClass = className;
             if (name === 'namespace' && w[1]?.value === 'eval' && isStaticWord(w[2])) innerNamespace = qualifyTclName(w[2].value, namespace);
             else if (name === 'proc' && isStaticWord(w[1])) { innerNamespace = namespaceOf(qualifyTclName(w[1].value, namespace)); innerClass = undefined; }
-            else if (['oo::class', 'oo::object'].includes(name) && w[1]?.value === 'create' && isStaticWord(w[2])) innerClass = qualifyTclName(w[2].value, namespace);
-            else if (['oo::define', 'oo::objdefine'].includes(name) && isStaticWord(w[1])) innerClass = qualifyTclName(w[1].value, namespace);
+            else if (name === 'timer') { innerNamespace = '::'; innerClass = undefined; }
+            else innerClass = definitionClass(command, namespace, documentKey) ?? innerClass;
             const lambda = getLambdaParts(command);
             if (lambda.length) { innerNamespace = lambda[2] ? qualifyTclName(lambda[2].value, '::') : '::'; innerClass = undefined; }
             for (const body of getScriptWords(command)) visit(parseTclScript(text, body.contentStart, body.contentEnd).commands, innerNamespace, innerClass);

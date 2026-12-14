@@ -4,6 +4,11 @@ All notable changes to the "TCL Syntax" extension will be documented in this fil
 
 ## [Unreleased]
 
+### Added
+- Discover Tcl 9.1 interpreters and show full patch levels. The debugger marks Tcl 9 constants as read-only.
+- Add Tcl 9.0 and 9.1 highlighting, snippets, completions, hover text and signature help for commands, options, TclOO definitions and expression functions.
+- Follow constants, class methods, list and array iteration, timer callbacks and expression comments during analysis and formatting.
+
 ### Changed
 - Refresh the lockfile, including Node typings 26.6.12, VS Code typings 1.150.0, glob 15.0.3, minimatch 11.0.13 and Oxlint 1.97.0. Keep VS Code 1.146.0 as the minimum supported version.
 

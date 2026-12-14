@@ -6,6 +6,12 @@
             "include": "#comments"
         },
         {
+            "include": "#escapes"
+        },
+        {
+            "include": "#argument-expansion"
+        },
+        {
             "include": "#quoted-strings"
         },
         {
@@ -18,7 +24,13 @@
             "include": "#variables"
         },
         {
+            "include": "#expression"
+        },
+        {
             "include": "#proc-definition"
+        },
+        {
+            "include": "#class-definition"
         },
         {
             "include": "#namespace-definition"
@@ -27,10 +39,16 @@
             "include": "#package-commands"
         },
         {
+            "include": "#qualified-commands"
+        },
+        {
             "include": "#control-keywords"
         },
         {
             "include": "#builtin-commands"
+        },
+        {
+            "include": "#namespace-name"
         },
         {
             "include": "#tk-commands"
@@ -65,12 +83,11 @@
             "patterns": [
                 {
                     "name": "string.quoted.double.tcl",
-                    "begin": "(?<!\\\\)\"",
+                    "begin": "\"",
                     "end": "\"",
                     "patterns": [
                         {
-                            "name": "constant.character.escape.tcl",
-                            "match": "\\\\."
+                            "include": "#escapes"
                         },
                         {
                             "include": "#variables"
@@ -86,8 +103,8 @@
             "patterns": [
                 {
                     "name": "meta.block.tcl",
-                    "begin": "(?<!\\\\)\\{",
-                    "end": "(?<!\\\\)\\}",
+                    "begin": "\\{",
+                    "end": "\\}",
                     "patterns": [
                         {
                             "include": "$self"
@@ -100,23 +117,27 @@
             "patterns": [
                 {
                     "name": "constant.numeric.float.tcl",
-                    "match": "\\b\\d+\\.\\d+([eE][+-]?\\d+)?\\b"
+                    "match": "(?<![\\w.])(?:(?:[0-9](?:_*[0-9])*\\.(?:[0-9](?:_*[0-9])*)?|\\.[0-9](?:_*[0-9])*)(?:[eE][+-]?[0-9](?:_*[0-9])*)?|[0-9](?:_*[0-9])*[eE][+-]?[0-9](?:_*[0-9])*)(?![\\w.])"
+                },
+                {
+                    "name": "constant.numeric.float.tcl",
+                    "match": "(?<![\\w.])(?:[Ii][Nn][Ff](?:[Ii][Nn][Ii][Tt][Yy])?|[Nn][Aa][Nn])(?![\\w.])"
                 },
                 {
                     "name": "constant.numeric.integer.hexadecimal.tcl",
-                    "match": "\\b0[xX][0-9a-fA-F]+\\b"
+                    "match": "(?<![\\w.])(?:0[xX][a-fA-F0-9](?:_*[a-fA-F0-9])*)(?![\\w.])"
                 },
                 {
                     "name": "constant.numeric.integer.octal.tcl",
-                    "match": "\\b0[0-7]+\\b"
+                    "match": "(?<![\\w.])(?:0[oO][0-7](?:_*[0-7])*)(?![\\w.])"
                 },
                 {
                     "name": "constant.numeric.integer.binary.tcl",
-                    "match": "\\b0[bB][01]+\\b"
+                    "match": "(?<![\\w.])(?:0[bB][01](?:_*[01])*)(?![\\w.])"
                 },
                 {
                     "name": "constant.numeric.integer.decimal.tcl",
-                    "match": "\\b\\d+\\b"
+                    "match": "(?<![\\w.])(?:(?:0[dD])?[0-9](?:_*[0-9])*)(?![\\w.])"
                 }
             ]
         },
@@ -132,33 +153,34 @@
             "patterns": [
                 {
                     "name": "variable.other.tcl",
-                    "match": "\\$\\{[^}]+\\}"
+                    "match": "\\$\\{[^}]*\\}"
                 },
                 {
                     "name": "variable.other.array.tcl",
-                    "match": "\\$[a-zA-Z_][a-zA-Z0-9_]*\\([^)]+\\)"
+                    "begin": "\\$(?:[a-zA-Z0-9_]|:{2,}(?!:))*\\(",
+                    "end": "\\)",
+                    "patterns": [
+                        {
+                            "include": "#escapes"
+                        },
+                        {
+                            "include": "#variables"
+                        },
+                        {
+                            "include": "#embedded-commands"
+                        }
+                    ]
                 },
                 {
                     "name": "variable.other.tcl",
-                    "match": "\\$[a-zA-Z_:][a-zA-Z0-9_:]*"
+                    "match": "\\$(?:[a-zA-Z0-9_]|:{2,}(?!:))+"
                 }
             ]
         },
         "proc-definition": {
             "patterns": [
                 {
-                    "match": "\\b(proc)\\s+([a-zA-Z_:][a-zA-Z0-9_:]*)",
-                    "captures": {
-                        "1": {
-                            "name": "keyword.other.tcl"
-                        },
-                        "2": {
-                            "name": "entity.name.function.tcl"
-                        }
-                    }
-                },
-                {
-                    "match": "\\b(method)\\s+([a-zA-Z_:][a-zA-Z0-9_:]*)",
+                    "match": "(?<![\\w:.-])((?:::)?(?:proc|method|classmethod))\\s+([^\\s{}\\[\\]$;\"\\\\]+)",
                     "captures": {
                         "1": {
                             "name": "keyword.other.tcl"
@@ -173,7 +195,21 @@
         "namespace-definition": {
             "patterns": [
                 {
-                    "match": "\\b(namespace)\\s+(eval|export|import|delete|current|parent|children|tail|qualifiers|which|exists|forget|inscope|origin|path|unknown|upvar|code|ensemble)\\b",
+                    "match": "(?<![\\w:.-])((?:::)?namespace)\\s+(eval)\\s+([^\\s{}\\[\\]$;\"\\\\]+)",
+                    "captures": {
+                        "1": {
+                            "name": "keyword.other.tcl"
+                        },
+                        "2": {
+                            "name": "keyword.other.tcl"
+                        },
+                        "3": {
+                            "name": "entity.name.namespace.tcl"
+                        }
+                    }
+                },
+                {
+                    "match": "(?<![\\w:.-])((?:::)?namespace)\\s+(eval|export|import|delete|current|parent|children|tail|qualifiers|which|exists|forget|inscope|origin|path|unknown|upvar|code|ensemble)\\b",
                     "captures": {
                         "1": {
                             "name": "keyword.other.tcl"
@@ -182,17 +218,13 @@
                             "name": "keyword.other.tcl"
                         }
                     }
-                },
-                {
-                    "name": "entity.name.namespace.tcl",
-                    "match": "::[a-zA-Z_][a-zA-Z0-9_:]*"
                 }
             ]
         },
         "package-commands": {
             "patterns": [
                 {
-                    "match": "\\b(package)\\s+(provide|require|present|names|versions|ifneeded|forget|unknown|vcompare|vsatisfies)\\b",
+                    "match": "(?<![\\w:.-])((?:::)?package)\\s+(files|prefer|provide|require|present|names|versions|ifneeded|forget|unknown|vcompare|vsatisfies)\\b",
                     "captures": {
                         "1": {
                             "name": "keyword.other.tcl"
@@ -208,27 +240,144 @@
             "patterns": [
                 {
                     "name": "keyword.control.tcl",
-                    "match": "\\b(if|then|else|elseif|for|foreach|while|switch|case|default|break|continue|return|exit|catch|try|throw|finally|constructor|destructor)\\b"
+                    "match": "(?<![\\w:.-])(?:::)?(?:if|then|else|elseif|for|foreach|foreachLine|while|switch|case|default|break|continue|return|exit|catch|try|throw|trap|finally|constructor|destructor)(?![\\w:.-])"
                 }
             ]
         },
         "builtin-commands": {
             "patterns": [
                 {
+                    "include": "#math-functions"
+                },
+                {
+                    "match": "(?<![\\w:.-])((?:::)?timer)\\s+(in|at|idle|sleep|cancel|info)\\b",
+                    "captures": {
+                        "1": {
+                            "name": "support.function.builtin.tcl"
+                        },
+                        "2": {
+                            "name": "keyword.other.tcl"
+                        }
+                    }
+                },
+                {
+                    "match": "(?<![\\w:.-])((?:::)?unicode)\\s+(tonfc|tonfd|tonfkc|tonfkd)\\b",
+                    "captures": {
+                        "1": {
+                            "name": "support.function.builtin.tcl"
+                        },
+                        "2": {
+                            "name": "keyword.other.tcl"
+                        }
+                    }
+                },
+                {
+                    "match": "(?<![\\w:.-])((?:::)?array)\\s+(for|default)\\b",
+                    "captures": {
+                        "1": {
+                            "name": "support.function.array.tcl"
+                        },
+                        "2": {
+                            "name": "keyword.other.tcl"
+                        }
+                    }
+                },
+                {
+                    "match": "(?<![\\w:.-])((?:::)?dict)\\s+(getdef|getwithdefault)\\b",
+                    "captures": {
+                        "1": {
+                            "name": "support.function.array.tcl"
+                        },
+                        "2": {
+                            "name": "keyword.other.tcl"
+                        }
+                    }
+                },
+                {
+                    "match": "(?<![\\w:.-])((?:::)?string)\\s+(insert)\\b",
+                    "captures": {
+                        "1": {
+                            "name": "support.function.string.tcl"
+                        },
+                        "2": {
+                            "name": "keyword.other.tcl"
+                        }
+                    }
+                },
+                {
+                    "match": "(?<![\\w:.-])((?:::)?file)\\s+(home|tempdir|tildeexpand)\\b",
+                    "captures": {
+                        "1": {
+                            "name": "support.function.builtin.tcl"
+                        },
+                        "2": {
+                            "name": "keyword.other.tcl"
+                        }
+                    }
+                },
+                {
+                    "match": "(?<![\\w:.-])((?:::)?info)\\s+(constant|consts|cmdtype)\\b",
+                    "captures": {
+                        "1": {
+                            "name": "support.function.builtin.tcl"
+                        },
+                        "2": {
+                            "name": "keyword.other.tcl"
+                        }
+                    }
+                },
+                {
+                    "match": "(?<![\\w:.-])((?:::)?chan)\\s+(isbinary)\\b",
+                    "captures": {
+                        "1": {
+                            "name": "support.function.builtin.tcl"
+                        },
+                        "2": {
+                            "name": "keyword.other.tcl"
+                        }
+                    }
+                },
+                {
+                    "match": "(?<![\\w:.-])((?:::)?interp)\\s+(set)\\b",
+                    "captures": {
+                        "1": {
+                            "name": "support.function.builtin.tcl"
+                        },
+                        "2": {
+                            "name": "keyword.other.tcl"
+                        }
+                    }
+                },
+                {
+                    "match": "(?<![\\w:.-])((?:::)?clock)\\s+(monotonic)\\b",
+                    "captures": {
+                        "1": {
+                            "name": "support.function.builtin.tcl"
+                        },
+                        "2": {
+                            "name": "keyword.other.tcl"
+                        }
+                    }
+                },
+                {
                     "name": "support.function.builtin.tcl",
-                    "match": "\\b(set|puts|gets|open|close|read|write|seek|tell|eof|flush|glob|file|cd|pwd|exec|pid|clock|time|after|update|vwait|incr|expr|eval|source|load|unload|rename|unknown|info|interp|uplevel|upvar|global|variable|unset|trace|history|encoding|binary|format|scan|subst|error|apply|chan|socket|tailcall|coroutine|yield|yieldto)\\b"
+                    "match": "(?<![\\w:.-])(?:::)?(?:after|apply|auto_execok|auto_import|auto_load|auto_mkindex|auto_qualify|auto_reset|bgerror|binary|cd|chan|clock|close|const|coroinject|coroprobe|coroutine|divmod|encoding|eof|error|eval|exec|expr|fblocked|fconfigure|fcopy|file|fileevent|flush|format|fpclassify|frexp|gets|glob|global|history|incr|info|interp|load|modf|namespace|open|package|parray|pid|proc|puts|pwd|read|readFile|remquo|rename|scan|seek|set|socket|source|subst|tailcall|tell|time|timer|timerate|trace|unicode|unknown|unload|unset|update|uplevel|upvar|variable|vwait|write|writeFile|yield|yieldto|zipfs|zlib)(?![\\w:.-])"
                 },
                 {
                     "name": "support.function.list.tcl",
-                    "match": "\\b(list|lindex|linsert|llength|lappend|lrange|lreplace|lsearch|lsort|lset|lmap|lrepeat|lreverse|lassign|join|split|concat)\\b"
+                    "match": "(?<![\\w:.-])(?:::)?(?:list|lindex|linsert|llength|lappend|lrange|lreplace|lsearch|lsort|lset|lmap|lrepeat|lreverse|lassign|ledit|lfilter|lpop|lremove|lseq|join|split|concat)(?![\\w:.-])"
                 },
                 {
                     "name": "support.function.string.tcl",
-                    "match": "\\b(string|append|regexp|regsub)\\b"
+                    "match": "(?<![\\w:.-])(?:::)?(?:string|append|regexp|regsub)(?![\\w:.-])"
                 },
                 {
                     "name": "support.function.array.tcl",
-                    "match": "\\b(array|dict)\\b"
+                    "match": "(?<![\\w:.-])(?:::)?(?:array|dict)(?![\\w:.-])"
+                },
+                {
+                    "name": "constant.other.option.tcl",
+                    "match": "(?<!\\S)-(?:backslashes|commands|variables|nobackslashes|nocommands|novariables|integer|export|unexport|private|kind|get|set|profile|failindex|inputmode|validate|stride|command|nodelay|keepalive|iterations)(?![\\w:.-])"
                 }
             ]
         },
@@ -260,23 +409,35 @@
             "patterns": [
                 {
                     "name": "keyword.operator.comparison.tcl",
-                    "match": "\\b(eq|ne|in|ni)\\b"
-                },
-                {
-                    "name": "keyword.operator.comparison.tcl",
-                    "match": "(==|!=|<=|>=|<|>)"
-                },
-                {
-                    "name": "keyword.operator.logical.tcl",
-                    "match": "(&&|\\|\\||!)"
+                    "match": "\\b(?:eq|ne|in|ni|lt|gt|le|ge)\\b"
                 },
                 {
                     "name": "keyword.operator.bitwise.tcl",
-                    "match": "(&|\\||\\^|~|<<|>>)"
+                    "match": "<<|>>"
+                },
+                {
+                    "name": "keyword.operator.comparison.tcl",
+                    "match": "==|!=|<=|>=|<|>"
+                },
+                {
+                    "name": "keyword.operator.logical.tcl",
+                    "match": "&&|\\|\\||!"
+                },
+                {
+                    "name": "keyword.operator.bitwise.tcl",
+                    "match": "[&|^~]"
                 },
                 {
                     "name": "keyword.operator.arithmetic.tcl",
                     "match": "\\*\\*"
+                },
+                {
+                    "name": "keyword.operator.arithmetic.tcl",
+                    "match": "(?<!\\S)[+*/%-](?=\\s)"
+                },
+                {
+                    "name": "keyword.operator.conditional.tcl",
+                    "match": "(?<!\\S)[?:](?=\\s)"
                 }
             ]
         },
@@ -284,8 +445,8 @@
             "patterns": [
                 {
                     "name": "meta.embedded.command.tcl",
-                    "begin": "(?<!\\\\)\\[",
-                    "end": "(?<!\\\\)\\]",
+                    "begin": "\\[",
+                    "end": "\\]",
                     "beginCaptures": {
                         "0": {
                             "name": "punctuation.section.embedded.begin.tcl"
@@ -303,6 +464,146 @@
                     ]
                 }
             ]
+        },
+        "escapes": {
+            "name": "constant.character.escape.tcl",
+            "match": "\\\\(?:U[0-9a-fA-F]{1,8}|u[0-9a-fA-F]{1,4}|x[0-9a-fA-F]{1,2}|[0-3][0-7]{2}|[0-7]{1,2}|.)"
+        },
+        "argument-expansion": {
+            "name": "keyword.operator.expansion.tcl",
+            "match": "(?<![^\\s;{\\[])\\{\\*\\}(?=\\S)"
+        },
+        "expression": {
+            "name": "meta.expression.tcl",
+            "begin": "(?<![\\w:.-])(?:((?:::)?expr)|((?:::)?(?:if|elseif|while)))\\s+\\{(?!\\*\\}\\S)",
+            "beginCaptures": {
+                "1": {
+                    "name": "support.function.builtin.tcl"
+                },
+                "2": {
+                    "name": "keyword.control.tcl"
+                }
+            },
+            "end": "\\}",
+            "patterns": [
+                {
+                    "name": "comment.line.number-sign.tcl",
+                    "match": "#(?:[^}\\\\\\n]|\\\\.)*"
+                },
+                {
+                    "include": "#escapes"
+                },
+                {
+                    "include": "#quoted-strings"
+                },
+                {
+                    "include": "#braced-literal"
+                },
+                {
+                    "include": "#variables"
+                },
+                {
+                    "include": "#embedded-commands"
+                },
+                {
+                    "include": "#qualified-commands"
+                },
+                {
+                    "include": "#numbers"
+                },
+                {
+                    "include": "#boolean-constants"
+                },
+                {
+                    "include": "#math-functions"
+                },
+                {
+                    "include": "#operators"
+                },
+                {
+                    "name": "keyword.operator.arithmetic.tcl",
+                    "match": "[-+*/%]"
+                },
+                {
+                    "name": "keyword.operator.conditional.tcl",
+                    "match": "[?:]"
+                }
+            ]
+        },
+        "braced-literal": {
+            "name": "string.quoted.other.tcl",
+            "begin": "\\{",
+            "end": "\\}",
+            "patterns": [
+                {
+                    "name": "constant.character.escape.tcl",
+                    "match": "\\\\[{}\\\\]"
+                },
+                {
+                    "include": "#braced-literal"
+                }
+            ]
+        },
+        "math-functions": {
+            "name": "support.function.math.tcl",
+            "match": "\\b(?:abs|acos|acosh|asin|asinh|atan|atan2|atanh|bool|cbrt|ceil|copysign|cos|cosh|dim|double|entier|erf|erfc|exp|exp2|expm1|floor|fma|fmod|gamma|hypot|int|isfinite|isinf|isnan|isnormal|isqrt|issubnormal|isunordered|ldexp|lgamma|log|log10|log1p|log2|logb|max|min|nextafter|pow|rand|remainder|round|signbit|sin|sinh|sqrt|srand|tan|tanh|trunc|wide)(?=\\s*\\()"
+        },
+        "class-definition": {
+            "patterns": [
+                {
+                    "match": "(?<![\\w:.-])((?:::)?oo::(?:class|abstract|singleton|configurable|object))\\s+(create)\\s+([^\\s{}\\[\\]$;\"\\\\]+)",
+                    "captures": {
+                        "1": {
+                            "name": "support.class.tcloo.tcl"
+                        },
+                        "2": {
+                            "name": "keyword.other.tcl"
+                        },
+                        "3": {
+                            "name": "entity.name.type.class.tcl"
+                        }
+                    }
+                },
+                {
+                    "match": "(?<![\\w:.-])((?:::)?oo::(?:define|objdefine))\\s+([^\\s{}\\[\\]$;\"\\\\]+)",
+                    "captures": {
+                        "1": {
+                            "name": "keyword.other.tcl"
+                        },
+                        "2": {
+                            "name": "entity.name.type.class.tcl"
+                        }
+                    }
+                },
+                {
+                    "name": "support.class.tcloo.tcl",
+                    "match": "(?<![\\w:.-])(?:::)?(?:oo::(?:class|abstract|singleton|configurable|object|Slot))(?![\\w:.-])"
+                },
+                {
+                    "name": "support.function.tcloo.tcl",
+                    "match": "(?<![\\w:.-])(?:::)?(?:oo::(?:define|objdefine|copy)|callback|classvariable|definitionnamespace|deletemethod|export|filter|forward|initialise|initialize|link|mixin|my|myclass|mymethod|next|nextto|private|property|renamemethod|self|superclass|unexport)(?![\\w:.-])"
+                }
+            ]
+        },
+        "qualified-commands": {
+            "patterns": [
+                {
+                    "name": "support.function.builtin.tcl",
+                    "match": "(?<![\\w:.-])(?:::)?(?:tcl::(?:build-info|idna|pkgconfig|prefix|process|registry))(?![\\w:.-])"
+                },
+                {
+                    "name": "support.function.math.tcl",
+                    "match": "(?<![\\w:.-])(?:::)?tcl::(?:mathfunc::\\w+|mathop::(?:eq|ge|gt|in|le|lt|ne|ni|!=|==|<=|>=|<<|>>|\\*\\*|[-+*/%<>&|~^!]))"
+                },
+                {
+                    "name": "support.class.tk.widget.tcl",
+                    "match": "(?<![\\w:.-])(?:::)?(?:ttk::(?:button|checkbutton|combobox|entry|frame|label|labelframe|menubutton|notebook|panedwindow|progressbar|radiobutton|scale|scrollbar|separator|sizegrip|spinbox|treeview))(?![\\w:.-])"
+                }
+            ]
+        },
+        "namespace-name": {
+            "name": "entity.name.namespace.tcl",
+            "match": "(?<![\\w:.-])(?:[\\w.-]+::+|::+)[\\w.:-]+"
         }
     },
     "scopeName": "source.tcl"

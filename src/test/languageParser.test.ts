@@ -1,7 +1,50 @@
 import * as assert from 'assert';
-import { getExpressionWords, getScriptWords, isStaticWord, parseTclList, parseTclScript, walkTclCommands } from '../utils/tclParser';
+import { getExpressionWords, getScriptWords, isStaticWord, parseTclExpressionSubstitutions, parseTclList, parseTclScript, walkTclCommands } from '../utils/tclParser';
 
 suite('Tcl source parser', () => {
+    test('Tcl 9 expression comments hide substitutions while quoted and braced hashes remain data', () => {
+        for (const newline of ['\n', '\r\n']) {
+            const text = ['expr {{"#"}lt[real] && "#[inside]" ne $a(index#1) # $ignored [fake] \\', ' [continued]', ' && $keep# [tail]}'].join(newline);
+            const expression = parseTclScript(text).commands[0].words[1];
+            const parsed = parseTclExpressionSubstitutions(text, expression.contentStart, expression.contentEnd);
+            assert.deepStrictEqual(parsed.errors, []);
+            assert.deepStrictEqual(parsed.spans.map(s => text.slice(s.start, s.end)), ['[real]', '[inside]']);
+            assert.deepStrictEqual(parsed.operands.map(s => text.slice(s.start, s.end)), ['{"#"}', '"#[inside]"', '$a(index#1)', '$keep']);
+            assert.strictEqual(parsed.comments.length, 2);
+            assert.deepStrictEqual(walkTclCommands(text).map(command => command.words[0].value), ['expr', 'real', 'inside']);
+        }
+    });
+
+    test('Tcl 9 script positions leave lists, options and non-script arguments opaque', () => {
+        for (const source of [
+            'lfilter {x y} {not code} z {more data} {run $x $z}',
+            'array for {k v} values {run $k $v}', 'foreachLine line {file name.txt} {run $line}',
+            'timer idle {run}', 'timer in 5 milliseconds {run}', 'timer at 50 seconds {run}',
+            'timerate -direct -overhead 1 {run} 10 3', 'dict filter {k v} script {k v} {run}',
+            'switch -integer -- 1 {1 {run} default -}',
+            'oo::define Example method Report -export {arg} {run $arg}',
+            'oo::define Example private method read {arg} {run $arg}',
+        ]) {
+            const command = parseTclScript(source).commands[0];
+            assert.deepStrictEqual(walkTclCommands(source).map(item => item.words[0].value), [command.words[0].value, 'run'], source);
+        }
+        for (const source of ['timer cancel {run}', 'timer sleep for 10 {run}', 'lfilter {*}$args {run}', 'lseq 1 .. {run}', 'const literal {run}', 'array default set items {run}', 'interp set child x {run}']) {
+            assert.deepStrictEqual(getScriptWords(parseTclScript(source).commands[0]), [], source);
+        }
+    });
+
+    test('Tcl 9 metaclasses, class methods and method visibility options have executable bodies', () => {
+        for (const kind of ['oo::abstract', 'oo::singleton', 'oo::configurable']) {
+            const text = `${kind} create C {initialize {setup}; classmethod make {} {factory}; private {method local {} {hidden}}; method public -unexport {} {call}}`;
+            assert.deepStrictEqual(walkTclCommands(text).map(command => command.words[0].value),
+                [kind, 'initialize', 'setup', 'classmethod', 'factory', 'private', 'method', 'hidden', 'method', 'call']);
+            assert.deepStrictEqual(walkTclCommands(`${kind} new {method call {} {run}}`).map(command => command.words[0].value), [kind, 'method', 'run']);
+        }
+        for (const source of ['oo::class new {literal}', 'oo::object new {literal}', 'oo::object create O {literal}']) {
+            assert.deepStrictEqual(getScriptWords(parseTclScript(source).commands[0]), []);
+        }
+    });
+
     test('non-ASCII spaces are word content in scripts and lists', () => {
         const text = 'list a\u00a0b \u2003 \ufeffvalue\vlast';
         const expected = ['list', 'a\u00a0b', '\u2003', '\ufeffvalue', 'last'];

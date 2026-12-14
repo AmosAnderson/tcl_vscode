@@ -4,7 +4,9 @@ This guide describes development and releases for the 0.9.1 codebase. See [READM
 
 ## Development setup
 
-Use Node.js 22.12 or newer, npm, Git, VS Code 1.146.0 or newer, and a Tcl interpreter on `PATH`. Node 24 LTS is recommended and used by CI. TclOO runtime tests need Tcl 8.6+ (or another interpreter providing `oo::class`); worker-debugging tests also need the Thread package. The TypeScript 7 compiler targets ES2020/CommonJS with strict checking. Oxlint is configured in `.oxlintrc.json`.
+Use Node.js 22.12 or newer, npm, Git, VS Code 1.146.0 or newer, and a Tcl interpreter on `PATH`. Node 24 LTS is recommended and used by CI. TclOO runtime tests need Tcl 8.6+ (or another interpreter providing `oo::class`). Worker-debugging tests also need the Thread package. The TypeScript 7 compiler targets ES2020/CommonJS with strict checking. Oxlint is configured in `.oxlintrc.json`.
+
+Use Tcl 9.1 with tcltest 2.6 or newer to run the complete Tcl 9 suite. The macOS CI job checks for these capabilities so the runtime checks cannot silently skip. With an older interpreter, static editor tests still cover Tcl 9 syntax and completions. The Tcl 9 metadata test compares the installed interpreter's commands, ensembles, TclOO definitions and expression functions with the editor catalog.
 
 ```sh
 git clone https://github.com/AmosAnderson/tcl_vscode.git

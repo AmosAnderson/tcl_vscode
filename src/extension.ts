@@ -96,7 +96,7 @@ export async function activate(context: vscode.ExtensionContext) {
     const signatureHelpProvider = new TclSignatureHelpProvider();
 
     context.subscriptions.push(
-        vscode.languages.registerCompletionItemProvider('tcl', completionProvider, '.', ':', '$')
+        vscode.languages.registerCompletionItemProvider('tcl', completionProvider, '.', ':', '$', '-')
     );
 
     context.subscriptions.push(
@@ -104,7 +104,7 @@ export async function activate(context: vscode.ExtensionContext) {
     );
 
     context.subscriptions.push(
-        vscode.languages.registerSignatureHelpProvider('tcl', signatureHelpProvider, ' ', '[')
+        vscode.languages.registerSignatureHelpProvider('tcl', signatureHelpProvider, ' ', '[', '(', ',')
     );
 
     context.subscriptions.push(

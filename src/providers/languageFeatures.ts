@@ -26,6 +26,10 @@ export function featureSymbolAt(document: vscode.TextDocument, position: vscode.
     const context = analysis.contextAt(offset);
     if (!context) return undefined;
     const call = index.resolveCall(context, document);
+    const receiver = context.command.words[0];
+    if (call?.classTarget && receiver.contentStart <= offset && offset <= receiver.contentEnd) {
+        return { analysis, target: call.classTarget, range: analysis.range(receiver.contentStart, receiver.contentEnd), declarations: index.getDeclarations(document).filter(item => item.declaration.qualifiedName === call.classTarget) };
+    }
     if (call && call.word.contentStart <= offset && offset <= call.word.contentEnd) return { analysis, target: call.target, range: analysis.range(call.word.contentStart, call.word.contentEnd), declarations: index.getDeclarations(document).filter(item => item.declaration.qualifiedName === call.target) };
     return undefined;
 }

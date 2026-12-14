@@ -45,6 +45,15 @@ jobs:
         run: $env:TCL_BIN | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Report Tcl capabilities
         run: node -e "process.stdout.write(require('child_process').execFileSync('tclsh', {input:'puts [info patchlevel]\nputs [info commands oo::class]\ncatch {puts [package require Thread]}\n', encoding:'utf8'}))"
+      - name: Require Tcl 9.1 coverage on macOS
+        if: runner.os == 'macOS'
+        run: |
+          tclsh <<'TCL'
+          if {[catch {package require Tcl 9.1; package require tcltest; ::tcltest::configure -iterations 1} reason]} {
+              puts stderr $reason
+              exit 1
+          }
+          TCL
       - run: npm ci
       - name: Audit all dependencies
         if: runner.os == 'Linux'

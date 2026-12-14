@@ -540,6 +540,14 @@ export class TclDebugSession extends DebugSession {
                         type: 'array',
                         variablesReference: 0
                     });
+                } else if (fields.length === 3 && fields[1] === '(constant)') {
+                    variables.push({
+                        name,
+                        value: fields[2],
+                        type: 'constant',
+                        presentationHint: { attributes: ['readOnly'] },
+                        variablesReference: 0
+                    });
                 } else {
                     variables.push({
                         name,

@@ -46,6 +46,8 @@ The debugger supports line breakpoints through the editor gutter or F9, conditio
 
 Select a frame in **Call Stack** to inspect that procedure's locals. Evaluation and watches use the selected frame. Editing a value in **Global** updates the global variable even when a local has the same name. Array elements retain their frame and scope when expanded or edited.
 
+With Tcl 9, the bundled debug server reports local and global `const` bindings as read-only constants in the Variables view. When attaching to a separately started server, use the updated server script to receive this information.
+
 Automatic debugger hovers look up simple scalar names such as `$value` and `$::settings::name`. Use the Variables view for arrays. Watch expressions and Debug Console commands execute Tcl and can change program state.
 
 Debug Console evaluation accepts Tcl code, for example `set count`, `list $name $count`, or `expr {$count + 1}`. Conditional breakpoints use Tcl expressions such as `$count == 3`. Logpoint placeholders also use Tcl expressions: `count = {$count}` prints the current value without pausing.
@@ -177,7 +179,7 @@ Debug tests use `tcl.test.tclPath` when explicitly configured, then the test fil
 
 Debugging follows Tcl execution traces and their source metadata. Dynamically generated code without file/line information may not offer source breakpoints or stack locations. Breakpoints should be placed on executable commands. Pause-on-error, data breakpoints, and reverse execution are not implemented. The launched process does not have an interactive input terminal.
 
-The debugger regression suite was exercised on macOS with Tcl 8.5.9 / Thread 2.6.6 and Tcl 9.0.4 / Thread 3.0.6. Its 20 tests cover source/argument preservation, selected-frame inspection and edits, conditional breakpoints and logpoints, stepping, authenticated attach and failure handling, source mapping, detach, independent workers, and generated-source cleanup. Remote path mapping was tested through local fixtures; a live connection to a remote host through SSH was not exercised. Other Tcl/Thread/platform combinations require their own runtime validation.
+The debugger regression suite has run on macOS with Tcl 8.5.9 / Thread 2.6.6, Tcl 9.0.4 / Thread 3.0.6, and Tcl 9.1.0 / Thread 3.0.7. It covers source and argument preservation, selected-frame inspection and edits, Tcl 9 constants, conditional breakpoints and logpoints, stepping, authenticated attach and failure handling, source mapping, detach, independent workers, and generated-source cleanup. Remote path mapping was tested through local fixtures. A live connection to a remote host through SSH was not exercised.
 
 VS Code Insiders **1.137.0-insider** was also tested through its UI with the supplied sample workspace: gutter/F9 breakpoints, selected-test debugging, local-variable inspection, and stepping were exercised. See the [UI test report](INSIDERS_UI_TEST_REPORT.md) for the exact evidence and remaining limits.
 

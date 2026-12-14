@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { TCL_BUILTIN_COMMANDS } from '../data/tclCommands';
+import { definitionScope, matchBuiltin, mathContext } from './builtinSupport';
 import { SymbolTableCache } from '../analysis/symbolTableCache';
 import { WorkspaceIndex } from '../analysis/workspaceIndex';
 import { analyzeDocument } from '../analysis/documentAnalysis';
@@ -15,7 +15,7 @@ export class TclHoverProvider implements vscode.HoverProvider {
         const markdown = new vscode.MarkdownString();
         if (symbol?.binding || symbol?.variableName) {
             markdown.appendCodeblock(`$${symbol.variableName ?? symbol.binding!.name}`, 'tcl');
-            markdown.appendText(`${symbol.binding?.scope ?? 'namespace'} variable`);
+            markdown.appendText(`${symbol.binding?.scope ?? 'namespace'} ${symbol.binding?.isConstant ? 'constant' : 'variable'}`);
             if (symbol.binding?.aliasOf) markdown.appendText(`; alias of ${symbol.binding.aliasOf}`);
             return new vscode.Hover(markdown, symbol.range);
         }
@@ -32,9 +32,16 @@ export class TclHoverProvider implements vscode.HoverProvider {
         const context = analysis.contextAt(offset);
         if (!context) return null;
         const words = context.command.words;
-        const builtin = TCL_BUILTIN_COMMANDS.filter(command => command.name === words[0]?.value || command.name === `${words[0]?.value} ${words[1]?.value}`).sort((a, b) => b.name.length - a.name.length)[0];
-        if (!builtin) return null;
-        const last = words[builtin.name.split(/\s+/).length - 1];
+        const math = mathContext(analysis.text, context.command, offset);
+        if (math?.fn) {
+            markdown.appendCodeblock(math.fn.signature, 'tcl');
+            markdown.appendText(math.fn.description);
+            return new vscode.Hover(markdown, analysis.range(math.start, math.end));
+        }
+        const match = matchBuiltin(words, definitionScope(analysis, offset));
+        if (!match) return null;
+        const builtin = match.command;
+        const last = words[match.argumentStart - 1];
         if (offset < words[0].contentStart || offset > last.contentEnd) return null;
         markdown.appendCodeblock(builtin.signature, 'tcl');
         markdown.appendText(builtin.description);

@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import { activeTclResource, resolveTclInterpreter, tclConfigurationTarget } from './executionContext';
 import { executeTclDataScript } from './tclProcess';
+import { compareTclVersions } from './packageModel';
 
 export interface TclInterpreter {
     path: string;
@@ -53,17 +54,22 @@ export class TclInterpreterManager {
             // Generic launcher (may be 8.x or 9.x)
             'tclsh',
             // Explicit versioned binaries (add new versions here)
-            'tclsh9.0', 'tclsh9',
+            'tclsh9.1', 'tclsh9.0', 'tclsh9',
             'tclsh8.7', 'tclsh8.6', 'tclsh8.5', 'tclsh8.4',
-            // Common Unix install roots
-            '/usr/bin/tclsh', '/usr/local/bin/tclsh', '/opt/local/bin/tclsh',
-            // Windows typical installs (update as needed for 9.x distributions)
-            'C:\\Tcl\\bin\\tclsh.exe',
-            'C:\\Tcl\\bin\\tclsh90.exe', 'C:\\Tcl\\bin\\tclsh9.exe',
-            'C:\\Tcl\\bin\\tclsh87.exe', 'C:\\Tcl\\bin\\tclsh86.exe', 'C:\\Tcl\\bin\\tclsh85.exe'
+            ...(process.platform === 'win32' ? [
+                'tclsh91.exe', 'tclsh90.exe',
+                'C:\\Tcl\\bin\\tclsh.exe', 'C:\\Tcl\\bin\\tclsh91.exe', 'C:\\Tcl\\bin\\tclsh9.1.exe',
+                'C:\\Tcl\\bin\\tclsh90.exe', 'C:\\Tcl\\bin\\tclsh9.exe',
+                'C:\\Tcl\\bin\\tclsh87.exe', 'C:\\Tcl\\bin\\tclsh86.exe', 'C:\\Tcl\\bin\\tclsh85.exe'
+            ] : [
+                '/usr/bin/tclsh', '/usr/local/bin/tclsh', '/opt/local/bin/tclsh',
+                '/usr/bin/tclsh9.1', '/usr/local/bin/tclsh9.1', '/opt/local/bin/tclsh9.1',
+                '/opt/homebrew/bin/tclsh9.1', '/opt/homebrew/opt/tcl-tk/bin/tclsh'
+            ])
         ];
 
         for (const tclPath of possiblePaths) {
+            if (path.isAbsolute(tclPath) && !fs.existsSync(tclPath)) continue;
             try {
                 const version = await this.getTclVersion(tclPath);
                 if (version && this.isSupportedVersion(version)) {
@@ -124,6 +130,7 @@ export class TclInterpreterManager {
     private async discoverActiveTclInterpreters(): Promise<void> {
         const activeTclPaths = [
             'C:\\ActiveTcl\\bin\\tclsh.exe',
+            'C:\\ActiveTcl\\bin\\tclsh91.exe',
             'C:\\ActiveTcl\\bin\\tclsh86.exe',
             '/opt/ActiveTcl/bin/tclsh',
             '/usr/local/ActiveTcl/bin/tclsh',
@@ -174,44 +181,23 @@ export class TclInterpreterManager {
 
     private async getTclVersion(tclPath: string): Promise<string | null> {
         try {
-            return await executeTclDataScript(tclPath, 'puts $tcl_version\nexit 0\n', undefined, 5000);
+            return await executeTclDataScript(tclPath, 'puts [info patchlevel]\nexit 0\n', undefined, 5000);
         } catch {
             return null;
         }
     }
 
     private isSupportedVersion(version: string): boolean {
-        if (version === 'custom') return true; // allow custom
-        // Normalize: keep first two numeric components
-        const match = version.match(/^(\d+)(?:\.(\d+))?/);
-        if (!match) return false;
-        const major = parseInt(match[1], 10);
-        const minor = match[2] ? parseInt(match[2], 10) : 0;
-        // Support range: 8.4 <= version <= 9.0
-        if (major === 8) {
-            return minor >= 4; // 8.4 - 8.x (treat any >=4 as supported)
-        }
-        if (major === 9) {
-            return minor <= 0; // currently only 9.0 tested
-        }
-        return false;
+        if (version === 'custom') return true;
+        const match = /^(\d+)\.(\d+)(?:\.\d+)*(?:[ab]\d+)?$/.exec(version);
+        return !!match && (match[1] === '9' || (match[1] === '8' && Number(match[2]) >= 4));
     }
 
     private compareVersions(v1: string, v2: string): number {
+        if (v1 === v2) return 0;
         if (v1 === 'custom') return -1;
         if (v2 === 'custom') return 1;
-
-        const parts1 = v1.split('.').map(Number);
-        const parts2 = v2.split('.').map(Number);
-
-        for (let i = 0; i < Math.max(parts1.length, parts2.length); i++) {
-            const p1 = parts1[i] || 0;
-            const p2 = parts2[i] || 0;
-            if (p1 !== p2) {
-                return p1 - p2;
-            }
-        }
-        return 0;
+        return compareTclVersions(v1, v2);
     }
 
     private async loadConfiguration(
@@ -303,7 +289,7 @@ export class TclInterpreterManager {
         if (!version) return false;
         const supported = this.isSupportedVersion(version);
         if (!supported) {
-            vscode.window.showWarningMessage(`TCL interpreter version ${version} is outside supported range (8.4 - 9.0). Some features may not work.`);
+            vscode.window.showWarningMessage(`Tcl ${version} is outside the supported range (8.4 through 9.x). Some features may not work.`);
         }
         return true;
     }

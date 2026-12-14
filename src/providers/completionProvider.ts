@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
-import { TCL_BUILTIN_COMMANDS, STRING_SUBCOMMANDS, TCL_SNIPPETS } from '../data/tclCommands';
+import { TCL_BUILTIN_COMMANDS, STRING_SUBCOMMANDS, TCL_MATH_FUNCTIONS, TCL_SNIPPETS } from '../data/tclCommands';
+import { argumentValues, builtin, builtinPrefix, definitionScope, mathContext, optionNames, subcommands } from './builtinSupport';
 import { analyzeDocument, Declaration } from '../analysis/documentAnalysis';
 import { getScriptWords, isStaticWord } from '../utils/tclParser';
 import { WorkspaceIndex } from '../analysis/workspaceIndex';
@@ -21,21 +22,23 @@ export class TclCompletionItemProvider implements vscode.CompletionItemProvider 
         const variableMatch = /\$(?:\{)?([\p{L}\p{M}\p{N}_:]*)$/u.exec(linePrefix);
         if (variableMatch && context) {
             const prefix = variableMatch[1];
-            const values = new Set<string>();
+            const values = new Map<string, boolean>();
             for (const symbol of analysis.table.getVisibleSymbols(position)) {
                 if (symbol.kind === 'procedure') continue;
                 if (symbol.kind !== 'parameter' && document.offsetAt(symbol.range.start) > offset) continue;
-                if (prefix.includes('::')) { if (symbol.qualifiedName) values.add(symbol.qualifiedName); }
-                else values.add(symbol.name);
+                const name = prefix.includes('::') ? symbol.qualifiedName : symbol.name;
+                if (name) values.set(name, !!symbol.isConstant);
             }
-            if (prefix.includes('::')) for (const symbol of index.getVariables()) if (symbol.qualifiedName) values.add(symbol.qualifiedName);
+            if (prefix.includes('::')) for (const symbol of index.getVariables()) {
+                if (symbol.qualifiedName && !values.has(symbol.qualifiedName)) values.set(symbol.qualifiedName, !!symbol.isConstant);
+            }
             const normalized = prefix.startsWith('::') ? prefix : prefix.includes('::') ? '::' + prefix : prefix;
-            return [...values].filter(name => name.startsWith(normalized)).map(name => {
+            return [...values].filter(([name]) => name.startsWith(normalized)).map(([name, constant]) => {
                 const insert = prefix.includes('::') && !prefix.startsWith('::') ? name.replace(/^::/, '') : name;
-                const item = new vscode.CompletionItem(insert, vscode.CompletionItemKind.Variable);
+                const item = new vscode.CompletionItem(insert, constant ? vscode.CompletionItemKind.Constant : vscode.CompletionItemKind.Variable);
                 item.range = new vscode.Range(position.translate(0, -prefix.length), position);
                 item.insertText = insert;
-                item.detail = name;
+                item.detail = constant ? 'const ' + name : name;
                 return item;
             });
         }
@@ -50,33 +53,70 @@ export class TclCompletionItemProvider implements vscode.CompletionItemProvider 
             }
             return [...keys].map(key => { const item = new vscode.CompletionItem(key, vscode.CompletionItemKind.Value); item.range = new vscode.Range(position.translate(0, -arrayMatch[2].length), position); return item; });
         }
+        const math = context && mathContext(analysis.text, context.command, offset);
+        if (math) {
+            const prefix = analysis.text.slice(math.start, offset);
+            const hasParen = /^\s*\(/.test(analysis.text.slice(math.end));
+            return TCL_MATH_FUNCTIONS.filter(fn => fn.name.startsWith(prefix)).map(fn => {
+                const item = new vscode.CompletionItem(fn.name, vscode.CompletionItemKind.Function);
+                item.detail = fn.signature;
+                item.documentation = fn.description;
+                item.range = analysis.range(math.start, math.end);
+                if (!hasParen) item.insertText = new vscode.SnippetString(fn.name + (fn.signature.endsWith('()') ? '()' : '($0)'));
+                return item;
+            });
+        }
         // Whitespace within a known script body starts a new command.
         if (context && getScriptWords(context.command).some(body => body.contentStart <= offset && offset <= body.contentEnd)) context = undefined;
         const words = context?.command.words ?? [];
         const currentWord = words.find(word => word.start <= offset && offset <= word.end);
         const wordIndex = currentWord ? words.indexOf(currentWord) : words.filter(word => word.end < offset).length;
-        if (words[0]?.value === 'package' && ['require', 'provide', 'present'].includes(words[1]?.value) && wordIndex >= 2) {
+        const typed = currentWord ? analysis.text.slice(currentWord.contentStart, offset) : '';
+        if (words[0]?.value.replace(/^::/, '') === 'package' && ['require', 'provide', 'present', 'files', 'versions', 'ifneeded'].includes(words[1]?.value) && wordIndex === (words[2]?.value === '-exact' ? 3 : 2)) {
             const names = new Set(index.getAnalyses(document).flatMap(item => [...item.packages]));
             if (this.packageSource) for (const name of await this.packageSource(document)) names.add(name);
             if (token.isCancellationRequested) return [];
             return [...names].map(name => new vscode.CompletionItem(name, vscode.CompletionItemKind.Module));
         }
+        const definition = definitionScope(analysis, offset);
         if (wordIndex > 0) {
-            const prior = words.slice(0, wordIndex).map(word => word.value).join(' ');
-            const names = new Set(TCL_BUILTIN_COMMANDS.map(command => command.name).filter(name => name.startsWith(prior + ' ')).map(name => name.slice(prior.length + 1).split(' ')[0]));
+            const previous = words.slice(0, wordIndex);
+            const values = argumentValues(previous);
+            if (values.length) return values.map(value => new vscode.CompletionItem(value, vscode.CompletionItemKind.Value));
+            const prior = builtinPrefix(previous);
+            const names = new Set(subcommands(prior));
             if (prior === 'string') STRING_SUBCOMMANDS.forEach(name => names.add(name));
             if (prior === 'my' && context?.className) for (const { declaration } of index.getDeclarations(document)) if (declaration.kind === 'method' && declaration.className === context.className) names.add(declaration.name);
             if (wordIndex === 1 && context) index.getMethodsForReceiver(context, document).forEach(method => names.add(method.name));
-            return [...names].map(name => new vscode.CompletionItem(name, vscode.CompletionItemKind.Method));
+            const items = [...names].map(name => {
+                const item = new vscode.CompletionItem(name, vscode.CompletionItemKind.Method);
+                const command = builtin(prior + ' ' + name);
+                item.detail = command?.signature;
+                item.documentation = command?.description;
+                return item;
+            });
+            if (!typed || typed.startsWith('-')) for (const option of optionNames(previous, definition)) {
+                if (!option.startsWith(typed)) continue;
+                const item = new vscode.CompletionItem(option, vscode.CompletionItemKind.Keyword);
+                if (currentWord) item.range = analysis.range(currentWord.contentStart, currentWord.contentEnd);
+                items.push(item);
+            }
+            return items;
         }
         const items: vscode.CompletionItem[] = TCL_BUILTIN_COMMANDS.filter(command => !command.name.includes(' ')).map(command => {
-            const item = new vscode.CompletionItem(command.name, vscode.CompletionItemKind.Function);
+            const name = typed.startsWith('::') ? '::' + command.name : command.name;
+            const item = new vscode.CompletionItem(name, vscode.CompletionItemKind.Function);
+            if (currentWord && typed.includes('::')) item.range = analysis.range(currentWord.contentStart, currentWord.contentEnd);
             item.detail = command.signature;
             item.documentation = new vscode.MarkdownString(command.description);
             return item;
         });
+        if (definition && !typed.includes('::')) for (const name of subcommands(definition)) {
+            const item = new vscode.CompletionItem(name, vscode.CompletionItemKind.Keyword);
+            item.documentation = builtin(definition + ' ' + name)?.description;
+            items.push(item);
+        }
         const namespace = context?.namespace ?? analysis.table.getScopeAt(position).namespace ?? '::';
-        const typed = currentWord ? analysis.text.slice(currentWord.contentStart, offset) : '';
         const seen = new Set<string>();
         for (const { declaration } of index.getDeclarations(document)) {
             if (!['procedure', 'class', 'namespace'].includes(declaration.kind)) continue;

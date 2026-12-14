@@ -270,6 +270,25 @@ suite('Tcl project and tool regressions', () => {
         } finally { provider.dispose(); }
     });
 
+    test('discovers versioned Tcl 9.1 launchers and reports exact patch levels', async function () {
+        requireTcl(this);
+        const manager = Object.assign(Object.create(TclInterpreterManager.prototype), {
+            interpreters: [], outputChannel: { appendLine() {}, dispose() {} }
+        }) as TclInterpreterManager;
+        const internal = manager as unknown as {
+            discoverSystemInterpreters(): Promise<void>;
+            getTclVersion(path: string): Promise<string | null>;
+        };
+        const system = spawnSync('tclsh', [], { input: 'puts [info patchlevel]\n', encoding: 'utf8' }).stdout.trim();
+        const versions = new Map([['tclsh9.1', '9.1.4'], ['tclsh9', '9.2b1'], ['tclsh8.4', '8.3.5']]);
+        const probe = internal.getTclVersion.bind(manager);
+        internal.getTclVersion = async name => name === 'tclsh' ? probe(name) : versions.get(name) ?? null;
+        try {
+            await internal.discoverSystemInterpreters();
+            assert.deepStrictEqual(manager.getInterpreters().map(item => item.version), [system, '9.1.4', '9.2b1']);
+        } finally { manager.dispose(); }
+    });
+
     test('an explicit interpreter outside discovery remains selected', async function () {
         requireTcl(this);
         const manager = Object.assign(Object.create(TclInterpreterManager.prototype), {
