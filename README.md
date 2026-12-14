@@ -8,6 +8,8 @@
 - Node.js **22.12.0** or newer; **24 LTS** recommended (for local development only)
 - A TCL interpreter (`tclsh`) on your PATH or configured in settings for interpreter completeness checks, script execution, debugging, REPL, testing, and package tools
 
+VS Code disables this extension in Restricted Mode. Review the workspace and its interpreter settings before granting trust. Even a syntax check can start the interpreter selected by the workspace.
+
 ## Features
 
 ### Syntax Highlighting

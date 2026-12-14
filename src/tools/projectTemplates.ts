@@ -677,20 +677,22 @@ namespace eval ::test::helpers {
         return {
             id: 'web-server',
             name: 'Web Server',
-            description: 'A simple HTTP web server in TCL',
+            description: 'A local HTTP development server in TCL',
             files: [
                 {
                     path: 'server.tcl',
-                    content: `#!/usr/bin/env tclsh
-# Simple HTTP Web Server
+                    content: String.raw`#!/usr/bin/env tclsh
+# Local development server. Handles one request at a time.
 
 set PORT 8080
-set DOCUMENT_ROOT [file join [pwd] public]
+set DOCUMENT_ROOT [file join [file dirname [file normalize [info script]]] public]
 
 # HTTP response codes
 array set HTTP_STATUS {
     200 "OK"
+    400 "Bad Request"
     404 "Not Found"
+    413 "Content Too Large"
     500 "Internal Server Error"
 }
 
@@ -708,8 +710,8 @@ array set MIME_TYPES {
 
 # Start server
 proc start_server {port} {
-    set server [socket -server handle_connection $port]
-    puts "Server listening on port $port"
+    set server [socket -server handle_connection -myaddr 127.0.0.1 $port]
+    puts "Server listening on http://127.0.0.1:$port"
     puts "Document root: $::DOCUMENT_ROOT"
     puts "Press Ctrl+C to stop"
     vwait forever
@@ -718,25 +720,28 @@ proc start_server {port} {
 # Handle incoming connections
 proc handle_connection {client addr port} {
     puts "Connection from $addr:$port"
+    fconfigure $client -translation crlf -encoding iso8859-1
+    if {[catch {handle_request $client}]} {
+        catch {send_error $client 500 "Internal server error"}
+    }
+    catch {close $client}
+}
     
+proc handle_request {client} {
     # Read request
     set request [gets $client]
-    if {[eof $client]} {
-        close $client
-        return
-    }
+    if {[eof $client]} { return }
     
     # Parse request
-    if {[regexp {^(GET|POST)\\s+([^\\s]+)\\s+HTTP} $request -> method path]} {
-        puts "Request: $method $path"
-        
+    if {[regexp {^(GET|POST)\s+(/\S*)\s+HTTP/1\.[01]$} $request -> method path]} {
         # Read headers
         set headers [dict create]
         while {[gets $client line] > 0} {
-            if {[regexp {^([^:]+):\\s*(.+)$} $line -> key value]} {
+            if {[regexp {^([^:]+):\s*(.+)$} $line -> key value]} {
                 dict set headers [string tolower $key] $value
             }
         }
+        fconfigure $client -translation binary
         
         # Handle request
         switch $method {
@@ -746,15 +751,10 @@ proc handle_connection {client addr port} {
             POST {
                 handle_post $client $path $headers
             }
-            default {
-                send_error $client 501 "Not Implemented"
-            }
         }
     } else {
         send_error $client 400 "Bad Request"
     }
-    
-    close $client
 }
 
 # Handle GET requests
@@ -769,9 +769,20 @@ proc handle_get {client path headers} {
         set path "/index.html"
     }
     
-    # Security: prevent directory traversal
-    set path [string map {.. ""} $path]
-    set filepath [file join $DOCUMENT_ROOT [string trimleft $path "/"]]
+    # Serve simple static paths only. Never follow links out of public.
+    set filepath $DOCUMENT_ROOT
+    if {[catch {file type $filepath} kind] || $kind ne "directory"} {
+        return [send_error $client 404 "File not found"]
+    }
+    foreach part [split [string range $path 1 end] "/"] {
+        if {![regexp {^[a-zA-Z0-9_-][a-zA-Z0-9_.-]*$} $part]} {
+            return [send_error $client 404 "File not found"]
+        }
+        set filepath [file join $filepath $part]
+        if {[catch {file type $filepath} kind] || $kind eq "link"} {
+            return [send_error $client 404 "File not found"]
+        }
+    }
     
     if {[file exists $filepath] && [file isfile $filepath]} {
         # Determine content type
@@ -784,23 +795,36 @@ proc handle_get {client path headers} {
         # Send file
         send_file $client $filepath $content_type
     } else {
-        send_error $client 404 "File not found: $path"
+        send_error $client 404 "File not found"
     }
 }
 
 # Handle POST requests
 proc handle_post {client path headers} {
-    # Read body if Content-Length is provided
+    # The development server only accepts fixed-length requests up to 1 MiB.
+    if {[dict exists $headers transfer-encoding]} {
+        return [send_error $client 400 "Unsupported transfer encoding"]
+    }
     set body ""
     if {[dict exists $headers content-length]} {
-        set length [dict get $headers content-length]
-        set body [read $client $length]
+        set length [string trim [dict get $headers content-length]]
+        if {![regexp {^(0|[1-9][0-9]*)$} $length]} {
+            return [send_error $client 400 "Invalid content length"]
+        }
+        if {[string length $length] > 7 || $length > 1048576} {
+            return [send_error $client 413 "Content too large"]
+        }
+        set bytes [read $client $length]
+        if {[string length $bytes] != $length} {
+            return [send_error $client 400 "Incomplete request body"]
+        }
+        set body [encoding convertfrom utf-8 $bytes]
     }
     
     # Simple echo endpoint
     if {$path eq "/api/echo"} {
-        send_response $client 200 "application/json" \\
-            [format {{"received": %s}} [json_escape $body]]
+        set json [format {{"received": %s}} [json_escape $body]]
+        send_response $client 200 "application/json" [encoding convertto utf-8 $json]
     } else {
         send_error $client 404 "Endpoint not found"
     }
@@ -819,35 +843,39 @@ proc send_file {client filepath content_type} {
 proc send_response {client status content_type body} {
     global HTTP_STATUS
     
+    fconfigure $client -translation crlf -encoding iso8859-1
     puts $client "HTTP/1.1 $status $HTTP_STATUS($status)"
     puts $client "Content-Type: $content_type"
     puts $client "Content-Length: [string length $body]"
+    puts $client "X-Content-Type-Options: nosniff"
     puts $client "Connection: close"
     puts $client ""
+    fconfigure $client -translation binary
     puts -nonewline $client $body
 }
 
 # Send error response
 proc send_error {client status message} {
-    set body "<html><body><h1>Error $status</h1><p>$message</p></body></html>"
-    send_response $client $status "text/html" $body
+    send_response $client $status "text/plain; charset=utf-8" [encoding convertto utf-8 $message]
 }
 
 # JSON escape helper
 proc json_escape {str} {
-    string map {\\\\ \\\\\\\\ " \\\\" \\\\n \\\\\\\\n \\\\r \\\\\\\\r \\\\t \\\\\\\\t} $str
+    set escapes [list "\\" "\\\\" "\"" "\\\""]
+    for {set code 0} {$code < 32} {incr code} {
+        lappend escapes [format %c $code] [format {\u%04x} $code]
+    }
+    return "\"[string map $escapes $str]\""
 }
 
-# Create document root if it doesn't exist
-if {![file exists $DOCUMENT_ROOT]} {
-    file mkdir $DOCUMENT_ROOT
+if {[info script] eq $::argv0} {
+    start_server $PORT
 }
-
-# Create default index.html if it doesn't exist
-set index_file [file join $DOCUMENT_ROOT index.html]
-if {![file exists $index_file]} {
-    set fp [open $index_file w]
-    puts $fp {<!DOCTYPE html>
+`
+                },
+                {
+                    path: 'public/index.html',
+                    content: `<!DOCTYPE html>
 <html>
 <head>
     <title>TCL Web Server</title>
@@ -864,17 +892,8 @@ if {![file exists $index_file]} {
         document.getElementById('time').textContent = new Date().toLocaleString();
     </script>
 </body>
-</html>}
-    close $fp
-}
-
-# Start the server
-start_server $PORT
+</html>
 `
-                },
-                {
-                    path: 'public/.gitkeep',
-                    content: ''
                 }
             ]
         };

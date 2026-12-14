@@ -9,6 +9,8 @@ vsc-extension-quickstart.md
 **/*.map
 **/*.ts
 CLAUDE.md
+AGENTS.md
+node_modules/**/lib/tests/**
 
 .github/**
 out/test/**

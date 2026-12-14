@@ -3,11 +3,33 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { spawnSync } from 'child_process';
-import { stripTestProtocolOutput } from '../testing/testOutput';
+import { splitCoverageOutput, stripTestProtocolOutput } from '../testing/testOutput';
 import { COVERAGE_BEGIN, COVERAGE_END } from '../testing/coverageExecution';
 import { createTestExecutionScript, TEST_RESULT_PREFIX } from '../testing/testExecution';
 
 suite('Test output presentation', () => {
+    test('extracts only the final coverage report after arbitrary test output', () => {
+        const earlier = `${COVERAGE_BEGIN}\nFILEHEX:61\nLINE:1:8\n${COVERAGE_END}\n`;
+        const output = `${earlier}${TEST_RESULT_PREFIX}passed\n${COVERAGE_BEGIN}\npartial line`;
+        for (const newline of ['\n', '\r\n']) {
+            const report = [COVERAGE_BEGIN, 'FILEHEX:62', 'LINE:2:0', 'LINE:3:1', 'FILEHEX:63', 'LINE:1:2', COVERAGE_END, ''].join(newline);
+            assert.deepStrictEqual(splitCoverageOutput(output + report), { output, report });
+        }
+        const empty = `${COVERAGE_BEGIN}\n${COVERAGE_END}`;
+        assert.deepStrictEqual(splitCoverageOutput(empty), { output: '', report: empty });
+    });
+
+    test('leaves stray coverage markers and incomplete reports visible and out of the totals', () => {
+        for (const output of [
+            `ordinary text\n${COVERAGE_END}\n`,
+            `${COVERAGE_BEGIN}\nFILEHEX:61\nLINE:1:2\n`,
+            `${COVERAGE_BEGIN}\nordinary text\n${COVERAGE_END}\n`,
+            `${COVERAGE_BEGIN}\n${COVERAGE_END}\nmore text\n`
+        ]) {
+            assert.deepStrictEqual(splitCoverageOutput(output), { output });
+        }
+    });
+
     test('debug runners use their result file without printing internal status', function () {
         if (spawnSync('tclsh', [], { input: 'exit 0\n', timeout: 5000 }).error) this.skip();
         const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tcl-output-test-'));

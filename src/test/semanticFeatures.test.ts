@@ -79,6 +79,11 @@ suite('Shared semantic language features', () => {
         assert.strictEqual(resolveProcedureName('::consumer::public', '::', names, resolution), '::library::public');
         assert.strictEqual(resolveProcedureName('private', '::consumer', names, resolution), undefined);
         assert.strictEqual(resolveProcedureName('find', '::consumer', names, resolution), '::pathlib::find');
+        names.add('::library::child::public');
+        names.add('::library::child::nested');
+        resolution.exports.push({ namespace: '::library::child', patterns: ['*'] });
+        assert.strictEqual(resolveProcedureName('public', '::consumer', names, resolution), '::library::public');
+        assert.strictEqual(resolveProcedureName('nested', '::consumer', names, resolution), undefined);
     });
 
     test('completion uses default parameters and loop bindings without command noise', async () => {

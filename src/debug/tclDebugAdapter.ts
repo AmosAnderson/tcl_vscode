@@ -71,6 +71,7 @@ export class TclDebugSession extends DebugSession {
     private _breakpointUpdates: Promise<void> = Promise.resolve();
     private _connected = false;
     private _handshakeComplete = false;
+    private _terminated = false;
     private _authToken = '';
     private _ownsProcess = true;
     private _sourceFileMap: Record<string, string> = {};
@@ -78,7 +79,6 @@ export class TclDebugSession extends DebugSession {
     private _debugRequests: PendingRequest[] = [];
     private _responseBuffer = '';
     private _cachedVariables = new Map<string, DebugProtocol.Variable[]>();
-    private _cachedStack: StackFrame[] = [];
 
     public constructor(threadId = 1, parent?: TclDebugSession, name = 'main') {
         super();
@@ -183,7 +183,7 @@ export class TclDebugSession extends DebugSession {
                 this.sendEvent(new OutputEvent(`Failed to start TCL process: ${error.message}\n`, 'stderr'));
                 this.cleanup();
                 this.removeWorkerDirectory();
-                this.sendEvent(new TerminatedEvent());
+                this.notifyTerminated();
             });
             if (!this._tclProcess.pid) {
                 this.sendErrorResponse(response, 2002, 'Failed to start TCL process');
@@ -200,13 +200,11 @@ export class TclDebugSession extends DebugSession {
                     portResolved = true;
                     this.sendEvent(new OutputEvent('Debug server did not report a port within 10 seconds.\n', 'stderr'));
                     this.cleanup();
-                    this.sendEvent(new TerminatedEvent());
+                    this.notifyTerminated();
                 }
             }, 10000);
 
-            this._tclProcess.stdout?.on('data', (data) => {
-                const text = data.toString();
-
+            this._tclProcess.stdout?.setEncoding('utf8').on('data', (text: string) => {
                 if (!portResolved) {
                     stdoutBuffer += text;
                     const portMatch = stdoutBuffer.match(/DEBUG_PORT:(\d+)\r?\n/);
@@ -226,7 +224,7 @@ export class TclDebugSession extends DebugSession {
                         void this.connectToDebugServer(port).catch(error => {
                             this.sendEvent(new OutputEvent(`Debug connection failed: ${error.message}\n`, 'stderr'));
                             this.cleanup();
-                            this.sendEvent(new TerminatedEvent());
+                            this.notifyTerminated();
                         });
                     }
                 } else {
@@ -235,8 +233,8 @@ export class TclDebugSession extends DebugSession {
                 }
             });
 
-            this._tclProcess.stderr?.on('data', (data) => {
-                this.sendEvent(new OutputEvent(data.toString(), 'stderr'));
+            this._tclProcess.stderr?.setEncoding('utf8').on('data', (text: string) => {
+                this.sendEvent(new OutputEvent(text, 'stderr'));
             });
 
             this._tclProcess.on('close', () => {
@@ -250,7 +248,7 @@ export class TclDebugSession extends DebugSession {
                 this._socket = null;
                 this._tclProcess = null;
                 this.removeWorkerDirectory();
-                this.sendEvent(new TerminatedEvent());
+                this.notifyTerminated();
             });
 
             this._isRunning = true;
@@ -258,6 +256,12 @@ export class TclDebugSession extends DebugSession {
         } catch (error) {
             this.sendErrorResponse(response, 2003, `Launch failed: ${error}`);
         }
+    }
+
+    private notifyTerminated(): void {
+        if (this._terminated) return;
+        this._terminated = true;
+        this.sendEvent(new TerminatedEvent());
     }
 
     private findDebugServerScript(): string | null {
@@ -377,12 +381,13 @@ export class TclDebugSession extends DebugSession {
             });
             socket.on('close', () => {
                 clearTimeout(timeout);
+                const attached = !this._ownsProcess && this._handshakeComplete;
                 this._connected = false;
                 this._handshakeComplete = false;
                 this._socket = null;
                 this.invalidateInspection();
                 this.rejectPendingRequests(new Error('Debug connection closed'));
-                if (!this._ownsProcess) this.sendEvent(new TerminatedEvent());
+                if (attached) this.notifyTerminated();
             });
             socket.once('connect', () => {
                 this._connected = true;
@@ -469,10 +474,7 @@ export class TclDebugSession extends DebugSession {
             this._currentLine = parseInt(message.substring(separator + 1), 10);
             this._isRunning = false;
 
-            // Clear cached variables on pause
-            this._cachedVariables.clear();
             this.invalidateInspection();
-            this._cachedStack = [];
 
             this.root._lastStoppedThread = this._threadId;
             const stopped: DebugProtocol.StoppedEvent = new StoppedEvent(this._pendingStopReason, this._threadId);
@@ -503,7 +505,7 @@ export class TclDebugSession extends DebugSession {
             this.sendEvent(new OutputEvent('Stack trace:\n' + errorInfo + '\n', 'stderr'));
         } else if (message === 'TERMINATED') {
             this._isRunning = false;
-            if (!this._ownsProcess) this.sendEvent(new TerminatedEvent());
+            if (!this._ownsProcess && this._handshakeComplete) this.notifyTerminated();
         } else if (message.startsWith('OK ')) {
             // Acknowledgment — resolve pending request if any
             this.resolvePendingRequest(message);
@@ -713,38 +715,22 @@ export class TclDebugSession extends DebugSession {
             this.sendErrorResponse(response, 2017, 'Thread is no longer available');
             return;
         }
-        if (!this._connected || this._isRunning) {
-            // Return current position as single frame
-            const frames = this._currentFile ? [
-                new StackFrame(this.frameId(1), '<main>', new Source(path.basename(this._currentFile), this._currentFile), this._currentLine, 0)
-            ] : [];
-
-            response.body = { stackFrames: frames, totalFrames: frames.length };
+        const sendFrames = (frames: StackFrame[]) => {
+            // Only synthesize a frame when the server has no stack. A page
+            // beyond the last frame should stay empty.
+            if (frames.length === 0 && this._currentFile) {
+                frames = [new StackFrame(this.frameId(1), '<main>', new Source(path.basename(this._currentFile), this._currentFile), this._currentLine, 0)];
+            }
+            const start = args.startFrame ?? 0;
+            const end = args.levels ? start + args.levels : frames.length;
+            response.body = { stackFrames: frames.slice(start, end), totalFrames: frames.length };
             this.sendResponse(response);
+        };
+        if (!this._connected || this._isRunning) {
+            sendFrames([]);
             return;
         }
-
-        // Request stack from debug server
-        this.sendDebugCommand<StackFrame[]>('STACK').then(frames => {
-            const startFrame = typeof args.startFrame === 'number' ? args.startFrame : 0;
-            const maxLevels = typeof args.levels === 'number' ? args.levels : 1000;
-            const endFrame = Math.min(startFrame + maxLevels, frames.length);
-            const sliced = frames.slice(startFrame, endFrame);
-
-            // If no frames returned, use current position
-            if (sliced.length === 0 && this._currentFile) {
-                sliced.push(new StackFrame(this.frameId(1), '<main>', new Source(path.basename(this._currentFile), this._currentFile), this._currentLine, 0));
-            }
-
-            response.body = { stackFrames: sliced, totalFrames: Math.max(frames.length, sliced.length) };
-            this.sendResponse(response);
-        }).catch(() => {
-            const frames = this._currentFile ? [
-                new StackFrame(this.frameId(1), '<main>', new Source(path.basename(this._currentFile), this._currentFile), this._currentLine, 0)
-            ] : [];
-            response.body = { stackFrames: frames, totalFrames: frames.length };
-            this.sendResponse(response);
-        });
+        void this.sendDebugCommand<StackFrame[]>('STACK').then(sendFrames, () => sendFrames([]));
     }
 
     private createVariableHandle(value: VariableHandle): number {
@@ -820,7 +806,6 @@ export class TclDebugSession extends DebugSession {
         this._serverFrames.clear();
         this._variableHandles.clear();
         this._cachedVariables.clear();
-        this._cachedStack = [];
     }
 
     protected continueRequest(response: DebugProtocol.ContinueResponse, args: DebugProtocol.ContinueArguments): void {
@@ -846,7 +831,6 @@ export class TclDebugSession extends DebugSession {
         }
         this._isRunning = true;
         this.invalidateInspection();
-        this._cachedStack = [];
 
         if (this._connected) {
             void this.sendDebugCommand('CONTINUE').catch(() => {});
@@ -934,7 +918,20 @@ export class TclDebugSession extends DebugSession {
             return;
         }
 
-        this.sendDebugCommand<{ status: string; result: string }>(`EVAL ${this.quoteWord(args.expression)} ${args.frameId === undefined ? 0 : this._serverFrames.get(args.frameId)}`).then(evalResult => {
+        let expression = args.expression;
+        if (args.context === 'hover') {
+            // VS Code can request a hover automatically. Only look up a scalar
+            // variable here. Console and watch expressions are explicit scripts.
+            const variable = /^\$?((?:::)?[\p{L}\p{N}_]+(?:::[\p{L}\p{N}_]+)*)$/u.exec(expression);
+            if (!variable) {
+                this.sendErrorResponse(response, 2018, 'Hover requires a Tcl variable name');
+                return;
+            }
+            expression = `set ${variable[1]}`;
+        }
+        this.sendDebugCommand<{ status: string; result: string }>(`EVAL ${this.quoteWord(expression)} ${args.frameId === undefined ? 0 : this._serverFrames.get(args.frameId)}`).then(evalResult => {
+            // Console scripts may change variables even when evaluation ends in an error.
+            this._cachedVariables.clear();
             response.body = {
                 result: evalResult.status === 'OK' ? evalResult.result : `Error: ${evalResult.result}`,
                 variablesReference: 0

@@ -322,6 +322,8 @@ export class TclRenameProvider implements vscode.RenameProvider {
         const selected = occurrences.find(o => o.doc === document && o.start <= cursor && cursor <= o.end);
         if (!selected) throw new Error('Cannot resolve a procedure at the selected position');
         if (newName.includes('::')) throw new Error('Rename the procedure within its current namespace; moving namespaces is a separate refactoring');
+        const target = selected.target.slice(0, selected.target.lastIndexOf('::') + 2) + newName;
+        if (target !== selected.target && definitions.has(target)) throw new Error('A procedure with that name already exists in this namespace');
         for (const occurrence of occurrences) {
             if (occurrence.target !== selected.target) continue;
             const shortName = occurrence.name.slice(occurrence.name.lastIndexOf('::') + 2);
@@ -348,8 +350,18 @@ export class TclRenameProvider implements vscode.RenameProvider {
         const symbol = table.getSymbolAt(position);
         if (!symbol || symbol.kind === 'procedure') throw new Error('Cannot resolve a variable binding at the selected position');
         if (newName.includes('::')) throw new Error('Renaming a variable cannot change its scope');
+        if (newName.includes(':')) throw new Error('A single colon terminates an unbraced variable reference');
+        if (symbol.qualifiedName) {
+            const target = symbol.qualifiedName.slice(0, symbol.qualifiedName.lastIndexOf('::') + 2) + newName;
+            if (table.getAllSymbols().some(other => other !== symbol && other.qualifiedName === target)) throw new Error('A variable with that name already exists in this namespace');
+        }
         const ranges = [symbol.range, ...symbol.references];
         for (const range of ranges) {
+            // A global or namespace declaration can also introduce a local alias in a procedure.
+            const scope = table.getScopeAt(range.start);
+            if (scope.symbols.includes(symbol) && scope.symbols.some(other => other !== symbol && other.kind !== 'procedure' && other.name === newName)) {
+                throw new Error('A variable with that name already exists in this scope');
+            }
             const original = document.getText(range);
             const prefixLength = original.includes('::') ? original.lastIndexOf('::') + 2 : 0;
             const start = document.positionAt(document.offsetAt(range.start) + prefixLength);

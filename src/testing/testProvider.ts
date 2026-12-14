@@ -2,11 +2,11 @@ import * as vscode from 'vscode';
 import * as path from 'path';
 import * as fs from 'fs';
 import { createTempTclPath } from '../utils/tclUtils';
-import { createTestExecutionScript, TclTestKind, TEST_RESULT_PREFIX } from './testExecution';
-import { createCoverageExecutionScript, COVERAGE_END } from './coverageExecution';
+import { createTestExecutionScript, TclTestKind } from './testExecution';
+import { createCoverageExecutionScript } from './coverageExecution';
 import { TclCoverageProvider } from './coverageProvider';
 import { parseCoverageReports } from './coverageResults';
-import { stripTestProtocolOutput } from './testOutput';
+import { splitCoverageOutput } from './testOutput';
 import { discoverTclTests } from './testDiscovery';
 import { executeTclScript, TclProcessResult } from './testProcess';
 import { resolveTclCwd, resolveTclInterpreter } from '../tools/executionContext';
@@ -148,13 +148,13 @@ export class TclTestProvider implements vscode.Disposable {
                 try {
                     const document = await vscode.workspace.openTextDocument(vscode.Uri.file(data.file));
                     if (document.isDirty && !await document.save()) { run.skipped(item); continue; }
-                    const result = mode === 'debug' ? await this.debugTest(data, abort.signal) : await this.runTest(data, mode, abort.signal);
-                    if (mode === 'coverage' && result.stdout.includes(COVERAGE_END)) coverageReports.push(result.stdout);
-                    const displayedOutput = stripTestProtocolOutput(result.stdout);
+                    const result = await this.runTest(data, mode, abort.signal);
+                    const coverage = mode === 'coverage' ? splitCoverageOutput(result.stdout) : undefined;
+                    if (coverage?.report) coverageReports.push(coverage.report);
+                    const displayedOutput = coverage?.output ?? result.stdout;
                     run.appendOutput((displayedOutput + result.stderr).replace(/\r?\n/g, '\r\n'), undefined, item);
-                    const reported = result.stdout.split(/\r?\n/).filter(line => line.startsWith(TEST_RESULT_PREFIX)).pop()?.slice(TEST_RESULT_PREFIX.length);
-                    if (result.code === 0 && reported === 'passed') run.passed(item, result.duration);
-                    else if (result.code === 0 && reported === 'skipped') run.skipped(item);
+                    if (result.code === 0 && result.status === 'passed') run.passed(item, result.duration);
+                    else if (result.code === 0 && result.status === 'skipped') run.skipped(item);
                     else run.failed(item, new vscode.TestMessage(result.stderr || displayedOutput || 'Test exited without a result'), result.duration);
                 } catch (error) {
                     if (abort.signal.aborted) run.skipped(item);
@@ -179,20 +179,27 @@ export class TclTestProvider implements vscode.Disposable {
         }
     }
 
-    private async runTest(data: TestData, mode: RunMode, signal: AbortSignal): Promise<TclProcessResult> {
+    private async runTest(data: TestData, mode: RunMode, signal: AbortSignal): Promise<TclProcessResult & { status: string }> {
         const uri = vscode.Uri.file(data.file);
-        let script = createTestExecutionScript(data.file, data.name, data.kind, { exit: mode !== 'coverage' });
+        // User output can end mid-line or contain text that looks like a runner status.
+        const resultFile = createTempTclPath('test_result');
+        let script = createTestExecutionScript(data.file, data.name, data.kind, { exit: mode !== 'coverage', resultFile });
         if (mode === 'coverage') script = createCoverageExecutionScript([], [
             vscode.workspace.getWorkspaceFolder(uri)?.uri.fsPath ?? path.dirname(data.file)
         ], script);
-        const result = await executeTclScript(resolveTclInterpreter(uri, 'test'), script, resolveTclCwd(uri), signal);
-        return result;
+        try {
+            const result = mode === 'debug'
+                ? await this.debugTest(data, script, signal)
+                : await executeTclScript(resolveTclInterpreter(uri, 'test'), script, resolveTclCwd(uri), signal);
+            const status = (await fs.promises.readFile(resultFile, 'utf8').catch(() => 'failed')).trim();
+            return { ...result, status };
+        } finally {
+            await fs.promises.unlink(resultFile).catch(() => {});
+        }
     }
 
-    private async debugTest(data: TestData, signal: AbortSignal): Promise<TclProcessResult> {
+    private async debugTest(data: TestData, script: string, signal: AbortSignal): Promise<TclProcessResult> {
         const runner = createTempTclPath('debug_test');
-        const resultFile = createTempTclPath('debug_test_result');
-        await fs.promises.writeFile(runner, createTestExecutionScript(data.file, data.name, data.kind, { resultFile }));
         const start = Date.now();
         let session: vscode.DebugSession | undefined;
         let output = '';
@@ -209,6 +216,7 @@ export class TclTestProvider implements vscode.Disposable {
         signal.addEventListener('abort', abort, { once: true });
         let ended: vscode.Disposable | undefined;
         try {
+            await fs.promises.writeFile(runner, script, { flag: 'wx', mode: 0o600 });
             if (signal.aborted) throw new Error('Test run cancelled');
             const done = new Promise<void>(resolve => {
                 ended = vscode.debug.onDidTerminateDebugSession(candidate => { if (candidate.configuration.__tclTestRunner === runner) resolve(); });
@@ -221,11 +229,10 @@ export class TclTestProvider implements vscode.Disposable {
             if (!launched) throw new Error('Could not start test debugger');
             await done;
             if (signal.aborted) throw new Error('Test run cancelled');
-            const status = (await fs.promises.readFile(resultFile, 'utf8').catch(() => 'failed')).trim();
-            return { stdout: output + `\n${TEST_RESULT_PREFIX}${status}\n`, stderr: '', code: status === 'failed' ? 1 : 0, duration: Date.now() - start };
+            return { stdout: output, stderr: '', code: 0, duration: Date.now() - start };
         } finally {
             ended?.dispose(); started.dispose(); tracker.dispose(); signal.removeEventListener('abort', abort);
-            await Promise.all([runner, resultFile].map(file => fs.promises.unlink(file).catch(() => {})));
+            await fs.promises.unlink(runner).catch(() => {});
         }
     }
 

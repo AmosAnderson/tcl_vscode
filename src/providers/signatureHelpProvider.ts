@@ -21,7 +21,7 @@ export class TclSignatureHelpProvider implements vscode.SignatureHelpProvider {
         let argumentStart = call?.argumentStart ?? 1;
         if (declarations.length) {
             result.signatures = declarations.map(({ declaration }) => {
-                const signature = new vscode.SignatureInformation(`${declaration.name} ${declaration.parameters.map(parameter => parameter.variadic ? '?args ...?' : parameter.defaultValue === undefined ? parameter.name : `?${parameter.name}=${parameter.defaultValue}?`).join(' ')}`, new vscode.MarkdownString(declaration.documentation));
+                const signature = new vscode.SignatureInformation(`${declaration.name} ${declaration.parameters.map(parameter => parameter.variadic ? '?args ...?' : parameter.defaultValue === undefined ? parameter.name : `?${parameter.name}=${parameter.defaultValue}?`).join(' ')}`, declaration.documentation);
                 signature.parameters = declaration.parameters.map(parameter => new vscode.ParameterInformation(parameter.name, parameter.defaultValue === undefined ? undefined : `Default: ${parameter.defaultValue}`));
                 return signature;
             });

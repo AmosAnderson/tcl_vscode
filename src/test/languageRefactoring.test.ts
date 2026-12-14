@@ -8,6 +8,7 @@ import { TclRenameProvider } from '../refactoring/renameProvider';
 import { SymbolTableCache } from '../analysis/symbolTableCache';
 import { TclExtractProvider } from '../refactoring/extractProvider';
 import { TclDiagnosticProvider } from '../providers/diagnosticProvider';
+import { createTempTclPath } from '../utils/tclUtils';
 
 function execute(text: string): string {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tcl-language-test-'));
@@ -52,6 +53,32 @@ suite('Language refactoring execution regressions', () => {
         const result = await rename(source, '$count', 'total');
         assert.ok(!result.includes('count'));
         assert.strictEqual(execute(result), '34' + os.EOL);
+    });
+
+    test('rename follows info exists checks without modifying array indices or literals', async () => {
+        const source = 'set items(key) 9\nif {[info exists items(key)]} {puts $items(key)}\nputs {items(key)}\n';
+        const result = await rename(source, '$items', 'values');
+        assert.ok(result.includes('[info exists values(key)]'));
+        assert.ok(result.includes('puts {items(key)}'));
+        assert.strictEqual(execute(result), execute(source));
+    });
+
+    test('rename rejects collisions in the affected namespace or variable scope', async () => {
+        const procedures = 'namespace eval codex_collision {proc first {} {}; proc second {} {}; first}\n';
+        await assert.rejects(rename(procedures, 'first', 'second'), /already exists/);
+        const locals = 'proc codex_local_collision {argument} {set saved 1; puts $argument}\n';
+        await assert.rejects(rename(locals, '$argument', 'saved'), /already exists/);
+        const globals = 'set shared 1\nproc codex_alias_collision {argument} {global shared; puts $shared}\n';
+        await assert.rejects(rename(globals, 'shared', 'argument'), /already exists/);
+        const qualified = 'namespace eval codex_qualified_collision {variable x 1; variable y 2}\nputs $::codex_qualified_collision::x\n';
+        await assert.rejects(rename(qualified, 'x 1', 'y'), /already exists/);
+    });
+
+    test('rename permits a local name used only in a different procedure', async () => {
+        const source = 'proc codex_distinct_local_a {arg} {puts $arg}\nproc codex_distinct_local_b {saved} {puts $saved}\ncodex_distinct_local_a hi\n';
+        const result = await rename(source, '$arg', 'saved');
+        assert.ok(result.includes('codex_distinct_local_a {saved} {puts $saved}'));
+        assert.strictEqual(execute(result), execute(source));
     });
 
     test('rename preserves Unicode array bindings', async () => {
@@ -123,6 +150,7 @@ suite('Language refactoring execution regressions', () => {
         { name: 'enclosing parameters', source: 'proc codex_extract_input {input} {\n    puts $input\n}\ncodex_extract_input hi\n', selection: '    puts $input' },
         { name: 'loop bindings', source: 'foreach item {a b} {\n    puts $item\n}\n', selection: '    puts $item' },
         { name: 'catch bindings', source: 'catch {error example} result\nputs $result\n', selection: 'puts $result' },
+        { name: 'variable names with literal spaces and semicolons', source: 'set {a b} 1\nset {v; other} 2\nputs [list ${a b} ${v; other}]\n', selection: 'puts [list ${a b} ${v; other}]' },
         { name: 'multiple outputs and mutations', source: 'set x 1\nset a 0\nset b 0\nincr x\nset a $x\nset b 4\nputs "$a:$b:$x"\n', selection: 'incr x\nset a $x\nset b 4' },
         { name: 'multiline literal contents', source: 'set value {line one\n  line two}\nputs $value\n', selection: 'set value {line one\n  line two}' },
     ]) {
@@ -141,6 +169,10 @@ suite('Language refactoring execution regressions', () => {
         const provider = new TclExtractProvider();
         assert.throws(() => provider.createProcedureExtractionEdit(document, new vscode.Selection(1, 4, 1, 13), 'extracted'), /control flow/);
         assert.throws(() => provider.createProcedureExtractionEdit(document, new vscode.Selection(1, 5, 1, 13), 'extracted'), /complete Tcl commands/);
+        const qualified = await doc('::return early');
+        assert.throws(() => provider.createProcedureExtractionEdit(qualified, new vscode.Selection(0, 0, 0, 14), 'extracted'), /control flow/);
+        const unbalanced = await doc('puts "}"');
+        assert.throws(() => provider.createProcedureExtractionEdit(unbalanced, new vscode.Selection(0, 0, 0, 8), 'extracted'), /braced procedure body/);
     });
 });
 
@@ -151,11 +183,12 @@ suite('Non-executing Tcl diagnostics', () => {
         const internal = provider as unknown as {
             validateWithTclsh(document: vscode.TextDocument, diagnostics: vscode.Diagnostic[], signal: AbortSignal, configured: string): Promise<void>;
         };
-        const existing = new Set(fs.readdirSync(os.tmpdir()));
+        const directory = path.dirname(createTempTclPath('diagnostic_test'));
+        const existing = new Set(fs.readdirSync(directory));
         // File creation is synchronous; inspect it before the child completion callback cleans up.
         const validation = internal.validateWithTclsh(document, [], new AbortController().signal, 'tclsh');
-        const temporary = fs.readdirSync(os.tmpdir()).filter(name => !existing.has(name) && /^tcl_(validate|check)_.*\.tcl$/.test(name))
-            .map(name => path.join(os.tmpdir(), name));
+        const temporary = fs.readdirSync(directory).filter(name => !existing.has(name) && /^tcl_(validate|check)_.*\.tcl$/.test(name))
+            .map(name => path.join(directory, name));
         try {
             assert.strictEqual(temporary.length, 2);
             assert.ok(temporary.some(file => fs.readFileSync(file, 'utf8') === document.getText()));

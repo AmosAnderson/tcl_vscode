@@ -4,6 +4,22 @@ All notable changes to the "TCL Syntax" extension will be documented in this fil
 
 ## [Unreleased]
 
+### Changed
+- Refresh the lockfile, including Node typings 26.6.12, VS Code typings 1.150.0, glob 15.0.3, minimatch 11.0.13 and Oxlint 1.97.0. Keep VS Code 1.146.0 as the minimum supported version.
+
+### Fixed
+- Preserve Tcl expression operands, nested substitutions and fallthrough handlers during formatting. Display procedure documentation as plain text in completions and signature help.
+- Restore the top-level caller in debugger stacks, preserve UTF-8 output across stream chunks and send one termination event per session.
+- Launch the active file from the debug configuration snippet and keep generated task scripts available for reruns.
+- Keep user output separate from coverage reports, including when the last line has no newline.
+- Generate ustar package archives without duplicate metadata files so the installer can read them.
+
+### Security
+- Require workspace trust and restrict automatic debugger evaluation to scalar variable lookups. Limit debugger authentication time and incoming command size.
+- Isolate temporary scripts by extension host. Cleanup now removes only that host's private directory.
+- Bound archive reads before extraction and reject duplicate files and nonempty extraction targets.
+- Bind the generated web server to loopback, restrict static files to the project's public directory and limit request body size.
+
 ## [0.9.1] - 2026-12-04
 
 ### Changed

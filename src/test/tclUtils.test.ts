@@ -1,5 +1,30 @@
 import * as assert from 'assert';
-import { computeMultilineStringLines } from '../utils/tclUtils';
+import * as fs from 'fs';
+import * as path from 'path';
+import { computeMultilineStringLines, TclTempFiles } from '../utils/tclUtils';
+
+suite('Tcl temporary files', () => {
+    test('cleanup is confined to the owning session', () => {
+        const first = new TclTempFiles();
+        const second = new TclTempFiles();
+        try {
+            const script = first.createPath('test');
+            const other = second.createPath('test');
+            assert.notStrictEqual(path.dirname(script), path.dirname(other));
+            assert.strictEqual(path.dirname(first.createPath('coverage')), path.dirname(script));
+            if (process.platform !== 'win32') assert.strictEqual(fs.statSync(path.dirname(script)).mode & 0o077, 0);
+            assert.throws(() => first.createPath('../outside'));
+            fs.writeFileSync(script, 'temporary');
+            fs.writeFileSync(other, 'active');
+            first.dispose();
+            assert.ok(!fs.existsSync(path.dirname(script)));
+            assert.strictEqual(fs.readFileSync(other, 'utf8'), 'active');
+        } finally {
+            first.dispose();
+            second.dispose();
+        }
+    });
+});
 
 suite('tclUtils.computeMultilineStringLines', () => {
     test('marks no lines when there are no strings', () => {

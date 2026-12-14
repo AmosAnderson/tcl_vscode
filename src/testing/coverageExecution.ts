@@ -130,15 +130,20 @@ trace add execution ::vscode_coverage::run enterstep ::vscode_coverage::record
 trace remove execution ::vscode_coverage::run enterstep ::vscode_coverage::record
 interp delete $::vscode_coverage::compiler
 
-puts "${COVERAGE_BEGIN}"
-dict for {file lines} $::vscode_coverage::data {
-    binary scan [encoding convertto utf-8 $file] H* fileHex
-    puts "FILEHEX:$fileHex"
-    foreach line [lsort -integer [dict keys $lines]] {
-        puts "LINE:$line:[dict get $lines $line]"
+# Keep report variables local, even if the test defined global arrays of the same name.
+proc ::vscode_coverage::report {} {
+    variable data
+    puts "${COVERAGE_BEGIN}"
+    dict for {file lines} $data {
+        binary scan [encoding convertto utf-8 $file] H* fileHex
+        puts "FILEHEX:$fileHex"
+        foreach line [lsort -integer [dict keys $lines]] {
+            puts "LINE:$line:[dict get $lines $line]"
+        }
     }
+    puts "${COVERAGE_END}"
 }
-puts "${COVERAGE_END}"
+::vscode_coverage::report
 exit $::vscode_coverage::failed
 `;
 }

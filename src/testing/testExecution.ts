@@ -39,15 +39,16 @@ if {![catch {package require tcltest}]} {
     exit 1
 }
 
-if {[catch {source $::vscode_test::file} result]} {
-    puts stderr "Error sourcing test file: $result"
+# Source and invoke in global scope without overwriting the test's own variables.
+if {[catch {source $::vscode_test::file} ::vscode_test::result]} {
+    puts stderr "Error sourcing test file: $::vscode_test::result"
     set ::vscode_test::status failed
 } elseif {$::vscode_test::kind eq "procedure"} {
     if {[namespace which -command $::vscode_test::selected] eq ""} {
         puts stderr "Test procedure not found: $::vscode_test::selected"
         set ::vscode_test::status failed
-    } elseif {[catch {uplevel #0 [list $::vscode_test::selected]} result]} {
-        puts stderr "Test failed: $result"
+    } elseif {[catch {uplevel #0 [list $::vscode_test::selected]} ::vscode_test::result]} {
+        puts stderr "Test failed: $::vscode_test::result"
         set ::vscode_test::status failed
     } else {
         set ::vscode_test::status passed
@@ -56,7 +57,7 @@ if {[catch {source $::vscode_test::file} result]} {
     puts stderr "Test not found: $::vscode_test::selected"
     set ::vscode_test::status failed
 }
-${options.resultFile ? `set ::vscode_test::channel [open "${escapeTclString(options.resultFile)}" w]\nputs $::vscode_test::channel $::vscode_test::status\nclose $::vscode_test::channel` : `puts "${TEST_RESULT_PREFIX}$::vscode_test::status"`}
+${options.resultFile ? `set ::vscode_test::channel [open "${escapeTclString(options.resultFile)}" w 0600]\nputs $::vscode_test::channel $::vscode_test::status\nclose $::vscode_test::channel` : `puts "${TEST_RESULT_PREFIX}$::vscode_test::status"`}
 ${options.exit === false ? '' : 'exit [expr {$::vscode_test::status eq "failed"}]'}
 `;
 }

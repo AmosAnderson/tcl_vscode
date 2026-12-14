@@ -7,6 +7,7 @@ import { spawnSync } from 'child_process';
 import { TclTestProvider } from '../testing/testProvider';
 import { TclCoverageProvider } from '../testing/coverageProvider';
 import { discoverTclTests } from '../testing/testDiscovery';
+import { TEST_RESULT_PREFIX } from '../testing/testExecution';
 
 type Mode = 'run' | 'debug' | 'coverage';
 interface TestProviderAccess {
@@ -110,6 +111,22 @@ suite('Test provider integration', function () {
         }
         await execute('run', new vscode.TestRunRequest([chosen], [file]));
         assert.strictEqual(latest.states.size, 0, 'An excluded ancestor also excludes explicitly included children');
+    });
+
+    test('Run and Coverage keep test status separate from arbitrary stdout', async () => {
+        const file = await fixture('stdout.tcl', [
+            'proc test_partial {} {puts -nonewline PARTIAL}',
+            `proc test_exits {} {puts ${TEST_RESULT_PREFIX}passed; exit 0}`
+        ].join('\n'));
+        const [partial, exits] = children(file);
+        for (const mode of ['run', 'coverage'] as const) {
+            await execute(mode, new vscode.TestRunRequest([partial]));
+            assert.strictEqual(latest.states.get(partial.id), 'passed', latest.output);
+            assert.strictEqual(latest.output, 'PARTIAL');
+            await execute(mode, new vscode.TestRunRequest([exits]));
+            assert.strictEqual(latest.states.get(exits.id), 'failed', 'An early exit never wrote a test result');
+            assert.strictEqual(latest.output.trim(), `${TEST_RESULT_PREFIX}passed`);
+        }
     });
 
     test('overlapping Coverage requests publish only their own source files and totals', async () => {

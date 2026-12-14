@@ -95,11 +95,14 @@ export class TclDiagnosticProvider {
     private async validateWithTclsh(document: vscode.TextDocument, diagnostics: vscode.Diagnostic[], signal: AbortSignal, configured: string): Promise<void> {
         // The interpreter receives source as data. info complete performs parsing only;
         // source/eval/substitution of document text must never be used for diagnostics.
-        const dataFile = createTempTclPath('validate');
-        const checkFile = createTempTclPath('check');
+        const files: string[] = [];
         try {
+            const dataFile = createTempTclPath('validate');
+            const checkFile = createTempTclPath('check');
             fs.writeFileSync(dataFile, document.getText(), { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+            files.push(dataFile);
             fs.writeFileSync(checkFile, 'set channel [open [lindex $argv 0] r]\nset script [read $channel]\nclose $channel\nputs [info complete $script]\n', { encoding: 'utf8', flag: 'wx', mode: 0o600 });
+            files.push(checkFile);
             const { stdout } = await execFileAsync(configured, [checkFile, dataFile], { timeout: 2000, maxBuffer: 1024, signal });
             if (stdout.trim() === '0' && !diagnostics.some(d => d.severity === vscode.DiagnosticSeverity.Error)) {
                 const position = document.positionAt(document.getText().length);
@@ -112,7 +115,7 @@ export class TclDiagnosticProvider {
                 (this.outputChannel ??= vscode.window.createOutputChannel('TCL Diagnostics')).appendLine(`TCL completeness check unavailable: ${error}`);
             }
         } finally {
-            for (const file of [dataFile, checkFile]) {
+            for (const file of files) {
                 try { fs.unlinkSync(file); } catch { /* best-effort cleanup */ }
             }
         }

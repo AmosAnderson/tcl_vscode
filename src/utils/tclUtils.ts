@@ -16,9 +16,29 @@ export function escapeRegex(lit: string): string {
     return lit.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-/** Create a unique temp file path for a TCL script. */
+/** Each extension host owns a private directory, even when several windows run tests. */
+export class TclTempFiles {
+    private directory?: string;
+
+    public createPath(label: string): string {
+        if (!/^\w+$/.test(label)) throw new Error('Invalid Tcl temporary file label');
+        this.directory ??= fs.mkdtempSync(path.join(os.tmpdir(), 'tcl-vscode-'));
+        return path.join(this.directory, `tcl_${label}_${crypto.randomUUID()}.tcl`);
+    }
+
+    public dispose(): void {
+        if (!this.directory) return;
+        try {
+            fs.rmSync(this.directory, { recursive: true, force: true });
+        } catch { /* A child process may still hold a file on Windows. */ }
+        this.directory = undefined;
+    }
+}
+
+export const tempTclFiles = new TclTempFiles();
+
 export function createTempTclPath(label: string): string {
-    return path.join(os.tmpdir(), `tcl_${label}_${crypto.randomUUID()}.tcl`);
+    return tempTclFiles.createPath(label);
 }
 
 /** Normalize a file path to forward slashes (for embedding in TCL scripts). */
@@ -37,30 +57,6 @@ export function escapeTclString(str: string): string {
         .replace(/\$/g, '\\$')
         .replace(/\[/g, '\\[')
         .replace(/\]/g, '\\]');
-}
-
-/**
- * Clean up orphaned temp TCL files from previous sessions.
- * Removes files matching `tcl_*_*.tcl` in the OS temp directory
- * that are older than `maxAgeMs` (default 1 hour).
- */
-export function cleanupTempTclFiles(maxAgeMs: number = 3600000): void {
-    try {
-        const tmpDir = os.tmpdir();
-        const now = Date.now();
-        const files = fs.readdirSync(tmpDir);
-        for (const file of files) {
-            if (/^tcl_\w+_[\w-]+\.tcl$/.test(file)) {
-                const fullPath = path.join(tmpDir, file);
-                try {
-                    const stat = fs.statSync(fullPath);
-                    if (now - stat.mtimeMs > maxAgeMs) {
-                        fs.unlinkSync(fullPath);
-                    }
-                } catch { /* file may have been removed already */ }
-            }
-        }
-    } catch { /* best-effort cleanup */ }
 }
 
 /**

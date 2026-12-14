@@ -22,7 +22,7 @@ import { TclProjectTemplates } from './tools/projectTemplates';
 import { TclTaskProviderManager } from './tools/taskProvider';
 import { TclDependencyManager } from './tools/dependencyManager';
 import { runWithArgs, runWithInterpreter } from './tools/runCommands';
-import { cleanupTempTclFiles } from './utils/tclUtils';
+import { tempTclFiles } from './utils/tclUtils';
 import { WorkspaceIndex } from './analysis/workspaceIndex';
 import { TclCodeLensProvider } from './providers/codeLensProvider';
 import { activeTclResource, resolveTclFolder } from './tools/executionContext';
@@ -34,9 +34,6 @@ let activeDebugAdapterFactory: TclDebugAdapterDescriptorFactory | undefined;
 
 export async function activate(context: vscode.ExtensionContext) {
     console.log('TCL Language Support is now active!');
-
-    // Clean up any orphaned temp TCL files from previous sessions
-    cleanupTempTclFiles();
 
     // Register formatting providers for TCL documents
     const formattingProvider = new TclFormattingProvider();
@@ -253,7 +250,6 @@ export async function activate(context: vscode.ExtensionContext) {
         return dependencyManager?.installDependencies(resource);
     });
     taskProvider.register(context);
-    context.subscriptions.push(taskProvider);
 
     context.subscriptions.push(
         // Interpreter management commands
@@ -375,5 +371,5 @@ export async function deactivate() {
     activeDebugAdapterFactory = undefined;
 
     // Clean up any temp files created during this session
-    cleanupTempTclFiles(0);
+    tempTclFiles.dispose();
 }

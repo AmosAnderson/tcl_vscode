@@ -7,6 +7,12 @@
   "engines": {
     "vscode": "^1.146.0"
   },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Tcl diagnostics and project tools can invoke interpreters configured by the workspace."
+    }
+  },
   "categories": [
     "Programming Languages",
     "Formatters"
@@ -387,7 +393,7 @@
               "program": {
                 "type": "string",
                 "description": "Absolute path to a TCL file.",
-                "default": "${workspaceFolder}/${command:AskForProgramName}"
+                "default": "${file}"
               },
               "tclPath": {
                 "type": "string",
@@ -396,6 +402,9 @@
               },
               "args": {
                 "type": "array",
+                "items": {
+                  "type": "string"
+                },
                 "description": "Arguments passed to the program",
                 "default": []
               },
@@ -406,6 +415,9 @@
               },
               "env": {
                 "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                },
                 "description": "Environment variables",
                 "default": {}
               },
@@ -457,7 +469,8 @@
               },
               "connectTimeout": {
                 "type": "integer",
-                "minimum": 1,
+                "minimum": 100,
+                "maximum": 60000,
                 "default": 10000,
                 "description": "Connection timeout in milliseconds"
               }
@@ -481,7 +494,7 @@
               "type": "tcl",
               "request": "launch",
               "name": "Launch TCL",
-              "program": "^\"\\${workspaceFolder}/\\${command:AskForProgramName}\"",
+              "program": "^\"\\${file}\"",
               "stopOnEntry": true
             }
           }
@@ -557,22 +570,22 @@
   },
   "devDependencies": {
     "@types/mocha": "^10.0.10",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@types/vscode": "^1.146.0",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
-    "glob": "^15.0.0",
+    "glob": "^15.0.3",
     "mocha": "^12.0.3",
-    "oxlint": "^1.96.0",
+    "oxlint": "^1.97.0",
     "typescript": "^7.0.2"
   },
   "overrides": {
     "mocha": {
       "glob": "$glob",
-      "minimatch": "^11.0.10"
+      "minimatch": "^11.0.13"
     },
     "@vscode/vsce": {
-      "minimatch": "^11.0.10"
+      "minimatch": "^11.0.13"
     }
   }
 }

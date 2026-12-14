@@ -86,6 +86,22 @@ suite('Source edit safety and lint', () => {
             assert.strictEqual(execute(transformed(document, actions[0].edit!)), execute(source));
         } finally { lint.dispose(); }
     });
+    test('expression quick fixes decline concatenated operands, multi-command results and unmatched braces', async () => {
+        const source = [
+            'expr 1[string length x]',
+            'expr [llength {a b}]2',
+            'expr 1e+[llength {a b}]',
+            'expr [llength {}; set value {1 + 2}]',
+            'expr [string length "}"] + 1',
+        ].join('\n');
+        const document = await doc(source), lint = new TclLintProvider(), token = new vscode.CancellationTokenSource();
+        try {
+            const diagnostics = lint.lint(document);
+            assert.strictEqual(diagnostics.filter(item => item.code === 'tcl-lint-expr-bracing').length, 5);
+            const actions = new TclCodeActionProvider().provideCodeActions(document, new vscode.Range(0, 0, 4, 40), { diagnostics, triggerKind: vscode.CodeActionTriggerKind.Invoke, only: undefined }, token.token);
+            assert.deepStrictEqual(actions, []);
+        } finally { token.dispose(); lint.dispose(); }
+    });
     test('lint suppressions target the next command and ignore literal directives', async () => {
         const document = await doc('set text {# tcl-lint-disable-next-line expr-bracing}\nexpr 1+2\n# tcl-lint-disable-next-line expr-bracing\nexpr 3+4\n');
         const lint = new TclLintProvider();

@@ -15,18 +15,26 @@ export interface TclCommand { start: number; end: number; words: TclWord[]; }
 export interface TclParseError { offset: number; message: string; }
 export interface TclParseResult { commands: TclCommand[]; errors: TclParseError[]; }
 
+// Tcl's word separators are ASCII. Use the same set when skipping separators
+// and scanning bare words so that a non-ASCII space always advances the parser.
+const wordSpace = /[ \t\r\n\v\f]/;
+
 class Parser {
     readonly errors: TclParseError[] = [];
     pos: number;
     constructor(readonly text: string, start: number, readonly end: number) { this.pos = start; }
 
-    private continuation(): boolean { return this.text[this.pos] === '\\' && this.text[this.pos + 1] === '\n'; }
+    private continuationLength(pos = this.pos): number {
+        if (this.text[pos] !== '\\' || pos + 1 >= this.end) return 0;
+        if (this.text[pos + 1] === '\n') return 2;
+        return this.text[pos + 1] === '\r' && pos + 2 < this.end && this.text[pos + 2] === '\n' ? 3 : 0;
+    }
     private skipSpace(list = false): void {
         while (this.pos < this.end) {
-            if (this.continuation()) {
-                this.pos += 2;
-                while (/[ \t]/.test(this.text[this.pos] ?? '') && this.pos < this.end) this.pos++;
-            } else if ((list ? /\s/ : /[ \t\r\v\f]/).test(this.text[this.pos])) {
+            const length = this.continuationLength();
+            if (length) {
+                this.pos += length;
+            } else if (wordSpace.test(this.text[this.pos]) && (list || this.text[this.pos] !== '\n')) {
                 this.pos++;
             } else break;
         }
@@ -41,7 +49,7 @@ class Parser {
             if (this.text[this.pos] === ';' || this.text[this.pos] === '\n') { this.pos++; continue; }
             if (this.text[this.pos] === '#') {
                 while (this.pos < this.end && this.text[this.pos] !== '\n') {
-                    if (this.continuation()) this.pos += 2;
+                    if (this.text[this.pos] === '\\') this.pos = Math.min(this.pos + (this.continuationLength() || 2), this.end);
                     else this.pos++;
                 }
                 continue;
@@ -118,7 +126,8 @@ class Parser {
 
     private word(list: boolean, bracket: boolean): TclWord {
         const start = this.pos;
-        const expanded = !list && this.text.startsWith('{*}', this.pos) && this.pos + 3 < this.end && !/[\s;\]]/.test(this.text[this.pos + 3]);
+        const expanded = !list && this.text.startsWith('{*}', this.pos) && this.pos + 3 < this.end &&
+            !wordSpace.test(this.text[this.pos + 3]) && !/[;\]]/.test(this.text[this.pos + 3]) && !this.continuationLength(this.pos + 3);
         if (expanded) this.pos += 3;
         const first = this.text[this.pos];
         const kind = first === '{' ? 'braced' : first === '"' ? 'quoted' : 'bare';
@@ -140,7 +149,7 @@ class Parser {
             while (this.pos < this.end) {
                 const ch = this.text[this.pos];
                 if (kind === 'quoted' && ch === '"') { closed = true; break; }
-                if (kind === 'bare' && (/\s/.test(ch) || (!list && (ch === ';' || (bracket && ch === ']'))) || this.continuation())) break;
+                if (kind === 'bare' && (wordSpace.test(ch) || (!list && (ch === ';' || (bracket && ch === ']'))) || this.continuationLength())) break;
                 if (ch === '\\') this.pos = Math.min(this.pos + 2, this.end);
                 else if (!list && ch === '[') this.substitution(word);
                 else if (!list && ch === '$') this.variable(word);
@@ -152,9 +161,9 @@ class Parser {
                 else this.error(start, 'Unclosed string literal');
             }
         }
-        if (kind !== 'bare' && this.pos < this.end && !/\s/.test(this.text[this.pos]) && !this.continuation() && (list || (this.text[this.pos] !== ';' && !(bracket && this.text[this.pos] === ']')))) {
+        if (kind !== 'bare' && this.pos < this.end && !wordSpace.test(this.text[this.pos]) && !this.continuationLength() && (list || (this.text[this.pos] !== ';' && !(bracket && this.text[this.pos] === ']')))) {
             this.error(this.pos, `Extra characters after close ${kind === 'braced' ? 'brace' : 'quote'}`);
-            while (this.pos < this.end && !/\s/.test(this.text[this.pos]) && (list || !/[;\]]/.test(this.text[this.pos]))) this.pos++;
+            while (this.pos < this.end && !wordSpace.test(this.text[this.pos]) && (list || !/[;\]]/.test(this.text[this.pos]))) this.pos++;
         }
         word.end = this.pos;
         word.text = this.text.slice(start, this.pos);
@@ -178,7 +187,7 @@ export function parseTclList(text: string, start = 0, end = text.length): { word
 }
 /** True when the literal word can be resolved without substitutions or decoding escapes. */
 export function isStaticWord(word: TclWord | undefined): word is TclWord {
-    return !!word && !word.expanded && (word.kind === 'braced' ? !/\\\n/.test(word.value) : !/[\\$[]/.test(word.value));
+    return !!word && !word.expanded && (word.kind === 'braced' ? !/\\\r?\n/.test(word.value) : !/[\\$[]/.test(word.value));
 }
 
 function listWords(word: TclWord): TclWord[] {
@@ -193,6 +202,25 @@ export function getLambdaParts(command: TclCommand): TclWord[] {
     if (!lambda || lambda.kind !== 'braced') return [];
     const parts = listWords(lambda);
     return (parts.length === 2 || parts.length === 3) && parts[0].kind === 'braced' && parts[1].kind === 'braced' && (!parts[2] || isStaticWord(parts[2])) ? parts : [];
+}
+
+/** Tcl permits both "then" and the final "else" keyword to be omitted. */
+function ifParts(words: TclWord[]): { expressions: TclWord[]; scripts: TclWord[] } {
+    const expressions: TclWord[] = [], scripts: TclWord[] = [];
+    let i = 1;
+    while (i < words.length) {
+        expressions.push(words[i++]);
+        if (words[i]?.value === 'then') i++;
+        if (words[i]) scripts.push(words[i++]);
+        if (words[i]?.value === 'elseif') {
+            i++;
+            continue;
+        }
+        if (words[i]?.value === 'else') i++;
+        if (i === words.length - 1) scripts.push(words[i]);
+        break;
+    }
+    return { expressions, scripts };
 }
 
 /** Statically identifiable script arguments; unrecognized commands are opaque. */
@@ -217,17 +245,7 @@ export function getScriptWords(command: TclCommand): TclWord[] {
         case 'constructor': if (w.length === 3) result = [w[2]]; break;
         case 'destructor': if (w.length === 2) result = [w[1]]; break;
         case 'apply': { const lambda = getLambdaParts(command); if (lambda.length) result = [lambda[1]]; break; }
-        case 'if': {
-            let i = 1;
-            while (i < w.length) {
-                if (w[i].value === 'else') { if (w[i + 1]) result.push(w[i + 1]); break; }
-                if (w[i].value === 'elseif') i++;
-                i++;
-                if (w[i]?.value === 'then') i++;
-                if (w[i]) result.push(w[i++]);
-            }
-            break;
-        }
+        case 'if': result = ifParts(w).scripts; break;
         case 'while': if (w[2]) result = [w[2]]; break;
         case 'for': result = [w[1], w[3], w[4]].filter(Boolean); break;
         case 'foreach': case 'lmap': if (w.length >= 4) result = [w[w.length - 1]]; break;
@@ -266,16 +284,7 @@ export function getExpressionWords(command: TclCommand): TclWord[] {
     const name = w[0]?.value.replace(/^::/, '');
     if (name === 'expr') return w.slice(1);
     if (name === 'while' || name === 'for') return w[name === 'while' ? 1 : 2] ? [w[name === 'while' ? 1 : 2]] : [];
-    if (name !== 'if') return [];
-    const result: TclWord[] = [];
-    let i = 1;
-    while (i < w.length && w[i].value !== 'else') {
-        if (w[i].value === 'elseif') i++;
-        if (w[i]) result.push(w[i++]);
-        if (w[i]?.value === 'then') i++;
-        i++;
-    }
-    return result;
+    return name === 'if' ? ifParts(w).expressions : [];
 }
 
 export function walkTclCommands(text: string, start = 0, end = text.length): TclCommand[] {

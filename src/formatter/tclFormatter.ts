@@ -1,4 +1,4 @@
-import { getExpressionWords, getScriptWords, isStaticWord, parseTclList, parseTclScript, TclCommand, TclWord } from '../utils/tclParser';
+import { getExpressionWords, getScriptWords, isStaticWord, parseTclExpressionSubstitutions, parseTclList, parseTclScript, TclCommand, TclWord } from '../utils/tclParser';
 
 export interface TclFormattingOptions {
     indentSize: number;
@@ -103,6 +103,8 @@ export class TclFormatter {
         // A {*} expansion can change every subsequent argument's role.
         const hasExpansion = words.some(word => word.expanded);
         const scripts = new Set(hasExpansion ? [] : getScriptWords(command).map(word => word.start));
+        // expr joins multiple arguments before parsing. One quoted operand can span words.
+        const compoundExpression = name === 'expr' && words.length > 2;
         const expressions = new Set(hasExpansion ? [] : getExpressionWords(command).map(word => word.start));
         let output = '';
         for (let index = 0; index < words.length; index++) {
@@ -111,25 +113,36 @@ export class TclFormatter {
                 const gap = text.slice(words[index - 1].end, word.start);
                 output += /\\\r?\n/.test(gap) ? ' \\' + this.newline + this.indent(level + 1) : ' ';
             }
-            if (word.expanded) {
+            if (word.expanded || compoundExpression) {
                 output += word.text;
             } else if (name === 'switch' && word.kind === 'braced' && index === words.length - 1 &&
                 [...scripts].some(start => start > word.start && start < word.end)) {
                 output += this.formatSwitchList(text, word, level);
+            } else if (name === 'try' && index > 1 && word.value === '-') {
+                // A handler consisting of exactly "-" delegates to the next handler.
+                output += word.text;
             } else if (word.kind === 'braced' && scripts.has(word.start)) {
                 const inline = (name === 'for' && (index === 1 || index === 3)) ||
                     ((name === 'catch' || name === 'time') && !word.value.includes('\n'));
                 output += this.formatBody(text, word, level, inline);
             } else if (word.kind === 'braced' && expressions.has(word.start)) {
-                const value = this.formatExpression(word.value);
+                // Expression operators may directly follow a closing quote. Parsing these
+                // as script words can miss substitutions and alter their literal arguments.
+                const parsed = parseTclExpressionSubstitutions(word.value);
+                if (parsed.errors.length) {
+                    output += word.text;
+                    continue;
+                }
+                const value = this.formatExpression(word.value, parsed.spans);
                 output += !value ? '{}' : value.includes('\n') ? '{' + value + '}' : this.paddedBraces(value);
             } else if (!hasExpansion && name === 'proc' && index === 2 && word.kind === 'braced') {
                 const params = parseTclList(text, word.contentStart, word.contentEnd);
                 output += params.errors.length ? word.text : !params.words.length ? '{}' :
                     this.paddedBraces(text.slice(params.words[0].start, params.words[params.words.length - 1].end));
             } else if (name === 'expr' && expressions.has(word.start) && word.kind === 'bare') {
-                // expr concatenates arguments; control commands do not.
-                output += this.formatExpression(word.text);
+                // Splitting a bare word before a quote or brace makes Tcl strip the
+                // delimiter before expr sees it, changing string operands.
+                output += /["{]/.test(word.text) ? word.text : this.formatExpression(word.value, word.commandSubstitutions, word.contentStart);
             } else {
                 output += this.formatSubstitutions(text, word);
             }
@@ -145,7 +158,7 @@ export class TclFormatter {
             const pattern = parsed.words[i];
             const body = parsed.words[i + 1];
             lines.push(this.indent(level + 1) + pattern.text + ' ' +
-                (body.kind === 'braced' ? this.formatBody(text, body, level + 1, false) : body.text));
+                (body.kind === 'braced' && body.value !== '-' ? this.formatBody(text, body, level + 1, false) : body.text));
         }
         return '{' + this.newline + lines.join(this.newline) + this.newline + this.indent(level) + '}';
     }
@@ -184,18 +197,11 @@ export class TclFormatter {
         return result + text.slice(cursor, word.end);
     }
 
-    private formatExpression(expression: string): string {
+    private formatExpression(expression: string, spans: TclWord['commandSubstitutions'], offset = 0): string {
         type Kind = 'space' | 'operand' | 'operator' | 'open' | 'close';
         const tokens: { text: string; kind: Kind }[] = [];
-        const prefix = 'expr ';
         const substitutions = new Map<number, number>();
-        for (const command of parseTclScript(prefix + expression).commands) {
-            for (const word of command.words) {
-                for (const sub of word.commandSubstitutions) {
-                    substitutions.set(sub.start - prefix.length, sub.end - prefix.length);
-                }
-            }
-        }
+        for (const sub of spans) substitutions.set(sub.start - offset, sub.end - offset);
         const skipVariable = (start: number): number => {
             let index = start + 1;
             if (expression[index] === '{') {
@@ -237,6 +243,7 @@ export class TclFormatter {
                 while (index < expression.length && depth > 0) {
                     if (expression[index] === '\\') index += 2;
                     else if (ch === '"' && substitutions.has(index)) index = substitutions.get(index)!;
+                    else if (ch === '"' && expression[index] === '$') index = skipVariable(index);
                     else if (expression[index] === (ch === '"' ? '"' : '}')) { depth--; index++; }
                     else if (ch === '{' && expression[index] === '{') { depth++; index++; }
                     else index++;

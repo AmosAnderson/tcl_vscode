@@ -26,6 +26,22 @@ suite('Selected tests and cancellation', () => {
         assert.ok(result.stdout.includes(`${TEST_RESULT_PREFIX}failed`));
         assert.ok(result.stdout.includes(COVERAGE_END));
     });
+    test('preserves UTF-8 characters split across stdout and stderr chunks', async () => {
+        const script = `
+            foreach channel {stdout stderr} {
+                fconfigure $channel -translation binary
+                puts -nonewline $channel [binary format H* e282]
+                flush $channel
+            }
+            after 50
+            foreach channel {stdout stderr} {
+                puts -nonewline $channel [binary format H* ac]
+            }
+        `;
+        const result = await executeTclScript('tclsh', script, directory);
+        assert.strictEqual(result.stdout, '€');
+        assert.strictEqual(result.stderr, '€');
+    });
     test('cancels the running process and can run again', async () => {
         const controller = new AbortController();
         const started = Date.now();

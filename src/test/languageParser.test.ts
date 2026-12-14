@@ -1,7 +1,38 @@
 import * as assert from 'assert';
-import { getExpressionWords, getScriptWords, parseTclList, parseTclScript, walkTclCommands } from '../utils/tclParser';
+import { getExpressionWords, getScriptWords, isStaticWord, parseTclList, parseTclScript, walkTclCommands } from '../utils/tclParser';
 
 suite('Tcl source parser', () => {
+    test('non-ASCII spaces are word content in scripts and lists', () => {
+        const text = 'list a\u00a0b \u2003 \ufeffvalue\vlast';
+        const expected = ['list', 'a\u00a0b', '\u2003', '\ufeffvalue', 'last'];
+        assert.deepStrictEqual(parseTclScript(text).commands[0].words.map(word => word.value), expected);
+        assert.deepStrictEqual(parseTclList(text).words.map(word => word.value), expected);
+        assert.ok(parseTclScript('list {a}\u00a0b').errors.length);
+    });
+
+    test('continuations preserve LF and CRLF offsets and respect escaped backslashes in comments', () => {
+        for (const newline of ['\n', '\r\n']) {
+            const text = ['# comment \\', 'still a comment', '# two \\\\', 'list a\\', '  {*}\\', '  {b\\', 'c}'].join(newline);
+            const parsed = parseTclScript(text);
+            assert.deepStrictEqual(parsed.errors, []);
+            assert.strictEqual(parsed.commands.length, 1);
+            const words = parsed.commands[0].words;
+            assert.deepStrictEqual(words.map(word => word.value), ['list', 'a', '*', 'b\\' + newline + 'c']);
+            assert.strictEqual(words[0].start, text.indexOf('list'));
+            assert.strictEqual(words[2].expanded, false);
+            assert.strictEqual(isStaticWord(words[3]), false);
+        }
+    });
+
+    test('an if branch without an else keyword is still a script', () => {
+        for (const keyword of ['', 'else ']) {
+            const text = 'if {0} then {first} elseif {[check]} {second} ' + keyword + '{third; puts {data}}';
+            const command = parseTclScript(text).commands[0];
+            assert.deepStrictEqual(getExpressionWords(command).map(word => word.value), ['0', '[check]']);
+            assert.deepStrictEqual(walkTclCommands(text).map(item => item.words[0].value), ['if', 'check', 'first', 'second', 'third', 'puts']);
+        }
+    });
+
     test('preserves literal words, embedded quotes, escaped braces and command comments', () => {
         const text = 'set a {[}; set b {a\\}b}; puts x"y;# [not code]\nputs $a\n';
         const parsed = parseTclScript(text);

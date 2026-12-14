@@ -278,7 +278,7 @@ Setting this to `false` suppresses automatic catalog scans. Explicit **TCL: Upda
 
 This is the destination for manual local installation. It must be on the selected interpreter’s `auto_path`. When empty, choose from writable directories on that path. The installer preserves existing destinations and verifies that the selected interpreter can load the requested package version. A failed local verification removes only the newly created destination.
 
-When `teacup` is available, installation uses it. Otherwise, choose a local package directory or `.tar`, `.tar.gz`, or `.tgz` archive. A local source must declare the requested package/version and contain a loadable package index. The archive reader accepts regular files and directories in ustar-compatible archives; links, special entries, and PAX extensions are unsupported. Archives are limited to 64 MiB, with a 128 MiB decompressed limit. Extract an unsupported archive yourself and select its package directory.
+When `teacup` is available, installation uses it. Otherwise, choose a local package directory or `.tar`, `.tar.gz`, or `.tgz` archive. A local source must declare the requested package/version and contain a loadable package index. The archive reader accepts regular files and directories in ustar-compatible archives. Links, special entries and PAX extensions are unsupported. Archives are limited to 10,000 entries, 64 MiB on disk and 128 MiB after decompression.
 
 ### Dependency requirements and updates
 

@@ -128,10 +128,18 @@ export class TclExtractProvider implements vscode.CodeActionProvider {
         if (procedureDeclarations(document.getText()).some(declaration => declaration.name === name)) throw new Error('A procedure with this name already exists');
         const selectedText = document.getText(range);
         const analysis = this.analyzeCodeForExtraction(document, selectedText, range);
-        const procedure = this.generateProcedure(name, analysis.parameters, selectedText, analysis.returnValue);
+        // Names from braced variable references can contain spaces or Tcl syntax.
+        // Keep each name one literal word at the call site and in the upvar command.
+        const argumentsAsWords = analysis.parameters.map(parameter =>
+            /^[\p{L}\p{M}\p{N}_]+$/u.test(parameter) ? parameter : '"' + escapeTclString(parameter).replace(/[{}]/g, '\\$&') + '"');
+        const procedure = this.generateProcedure(name, argumentsAsWords, selectedText, analysis.returnValue);
+        const parsed = parseTclScript(procedure);
+        if (parsed.errors.length || parsed.commands.length !== 1 || parsed.commands[0].end !== procedure.length) {
+            throw new Error('The selection cannot be wrapped in a braced procedure body safely');
+        }
         const edit = new vscode.WorkspaceEdit();
         edit.insert(document.uri, this.findInsertPosition(document, range), procedure + '\n\n');
-        edit.replace(document.uri, range, this.generateProcedureCall(name, analysis.parameters, analysis.returnValue));
+        edit.replace(document.uri, range, this.generateProcedureCall(name, argumentsAsWords, analysis.returnValue));
         return edit;
     }
 
@@ -252,7 +260,7 @@ export class TclExtractProvider implements vscode.CodeActionProvider {
             else if (occurrences.some(candidate => document.offsetAt(candidate.start) >= selectedEnd)) outputs.push(symbol.name);
         }
         for (const usage of table.getVariableUsages()) {
-            if (inside(usage.range) && !usage.symbol) parameters.push(usage.name);
+            if (inside(usage.range) && !usage.symbol && !usage.name.startsWith('::')) parameters.push(usage.name);
         }
         // Refactoring requires complete commands and caller-local control flow.
         const parsed = parseTclScript(document.getText(), selectedStart, selectedEnd);
@@ -260,7 +268,7 @@ export class TclExtractProvider implements vscode.CodeActionProvider {
         const parentCommands = walkTclCommands(document.getText());
         if (!parsed.commands.length || !parsed.commands.every(command => parentCommands.some(original => original.start === command.start && original.end === command.end))) throw new Error('Select complete Tcl commands');
         for (const command of walkTclCommands(code)) {
-            if (['return', 'break', 'continue', 'uplevel', 'upvar'].includes(command.words[0]?.value)) throw new Error('The selection contains control flow that cannot be extracted safely');
+            if (['return', 'break', 'continue', 'uplevel', 'upvar'].includes(command.words[0]?.value.replace(/^::/, ''))) throw new Error('The selection contains control flow that cannot be extracted safely');
         }
         // Link external and escaping bindings through upvar at the call site.
         // This includes outputs, so multiple assigned values and arrays retain behavior.

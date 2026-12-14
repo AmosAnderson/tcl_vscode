@@ -264,6 +264,8 @@ Quoted arguments such as `one "two three" ""` are also accepted. Shell substitut
 
 Run **TCL: New Project**, select Basic TCL Application, Tk GUI Application, TCL Package, Test Suite, or Web Server, then choose a location and project name. The generated project uses that name. Package templates include a matching package index and runnable `run_tests.tcl`/`build.tcl` entry points.
 
+The Web Server template serves the project's `public` directory at `http://127.0.0.1:8080`. It handles one request at a time for local development. Its `/api/echo` endpoint accepts fixed-length POST bodies up to 1 MiB.
+
 **TCL: Create Package** asks for a package name and version and creates it beneath the active workspace folder. Both creation commands require a new or empty destination and preserve existing files. For generated packages, the source, namespace, tests, index, and documentation use matching names; hyphens in project names become underscores in Tcl namespaces.
 
 #### Managing Interpreters
@@ -290,7 +292,7 @@ Tcl compatibility rules apply: a numerically larger major version does not autom
 
 Use **TCL: Install Dependencies** to install missing or incompatible dependencies, and **TCL: Update Dependencies** to look for newer compatible versions from available sources. With `teacup` available, installation uses it. Otherwise, select a local package directory or a `.tar`, `.tar.gz`, or `.tgz` archive containing the declared package and a working index. Manual installation requires a writable destination on the selected interpreter’s `auto_path`; `tcl.packages.installDirectory` can choose that destination in advance. Existing destinations are preserved, and successful installation must pass an interpreter load check.
 
-The local archive reader accepts regular files and directories in ustar-compatible archives. Links, special entries, and PAX extensions are unsupported; archives are limited to 64 MiB and 128 MiB after decompression. For other archive formats, extract the package yourself and select its directory.
+The local archive reader accepts regular files and directories in ustar-compatible archives. It allows up to 10,000 entries, 64 MiB on disk and 128 MiB after decompression. Links, special entries and PAX extensions are unsupported. Install packages only from sources you trust. The interpreter runs package code when verifying the installation.
 
 #### Build and Test Tasks
 

@@ -4,6 +4,7 @@ import { namespaceOf, qualifyTclName } from './procedures';
 
 export type SymbolKind = 'procedure' | 'variable' | 'namespace' | 'parameter';
 export type VariableScope = 'local' | 'global' | 'namespace' | 'upvar' | 'parameter';
+const variableTarget = /^([\p{L}\p{M}\p{N}_:]+)(?:\([\s\S]*\))?$/u;
 export interface ScopeNode {
     name: string;
     kind: 'procedure' | 'namespace' | 'global';
@@ -117,7 +118,7 @@ export class DocumentSymbolTable {
     }
     private bind(scope: ScopeNode, word: TclWord, kind: SymbolKind = 'variable', variableScope?: VariableScope, aliasOf?: string): void {
         if (!word || word.expanded) return;
-        const match = /^([\p{L}\p{M}\p{N}_:]+)(?:\([\s\S]*\))?$/u.exec(word.value);
+        const match = variableTarget.exec(word.value);
         if (!match) return;
         const rawName = match[1];
         const range = this.range(word.contentStart, word.contentStart + rawName.length);
@@ -162,6 +163,12 @@ export class DocumentSymbolTable {
         } else if (name === 'catch') { bind(w[2]); bind(w[3]); }
         else if (name === 'gets') bind(w[2]);
         else if (name === 'array') bind(w[2]);
+        else if (name === 'info' && w[1]?.value === 'exists' && w.length === 3) {
+            // This query reads a variable name without creating the binding.
+            const name = variableTarget.exec(w[2].value)?.[1];
+            const start = w[2].contentStart;
+            if (name) this.pending.push({ scope, name, start, end: start + name.length });
+        }
         else if (name === 'dict') {
             if (['set', 'unset', 'incr', 'append', 'lappend', 'update', 'with'].includes(w[1]?.value)) bind(w[2]);
             if (['for', 'map'].includes(w[1]?.value) && isStaticWord(w[2])) parseTclList(this.text, w[2].contentStart, w[2].contentEnd).words.forEach(word => bind(word));

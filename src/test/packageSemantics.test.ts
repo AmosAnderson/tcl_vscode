@@ -2,9 +2,10 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { gzipSync } from 'zlib';
 import { spawnSync } from 'child_process';
 import { parsePackageMetadata, parsePackageRegistrations, parsePackageRequirements, compareTclVersions } from '../tools/packageModel';
-import { satisfiesPackageVersion } from '../tools/tclProcess';
+import { executeTclDataScript, satisfiesPackageVersion } from '../tools/tclProcess';
 import { parseRunArguments } from '../tools/runArguments';
 import { extractPackageArchive } from '../tools/packageArchive';
 
@@ -42,6 +43,23 @@ suite('Tcl package and execution semantics', () => {
         assert.throws(() => parseRunArguments('"unfinished'), /Unclosed/);
         assert.throws(() => parseRunArguments('[1]'), /array of strings/);
     });
+    test('concurrent interpreter probes have distinct files that are removed afterwards', async function () {
+        if (spawnSync('tclsh', [], { input: 'exit 0\n' }).error) this.skip();
+        const probes = await Promise.all([1, 2].map(() => executeTclDataScript('tclsh', 'puts [info script]')));
+        assert.notStrictEqual(probes[0], probes[1]);
+        for (const file of probes) assert.ok(file && !fs.existsSync(file));
+    });
+    test('package archives have a size limit before extraction', async () => {
+        const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tcl-archive-size-'));
+        try {
+            const archive = path.join(directory, 'large.tar');
+            const target = path.join(directory, 'target');
+            fs.writeFileSync(archive, '');
+            fs.truncateSync(archive, 64 * 1024 * 1024 + 1);
+            await assert.rejects(extractPackageArchive(archive, target), /exceeds 64 MiB/);
+            assert.ok(!fs.existsSync(target));
+        } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+    });
     test('regular tar package extracts while links and traversal are rejected before writing', async () => {
         const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'tcl-archive-test-'));
         const tar = (name: string, type = '0') => {
@@ -57,6 +75,17 @@ suite('Tcl package and execution semantics', () => {
             fs.writeFileSync(file, tar('pkg/main.tcl'));
             await extractPackageArchive(file, path.join(directory, 'valid'));
             assert.strictEqual(fs.readFileSync(path.join(directory, 'valid/pkg/main.tcl'), 'utf8'), 'abc');
+            const gz = path.join(directory, 'package.tgz');
+            fs.writeFileSync(gz, gzipSync(tar('pkg/second.tcl')));
+            await assert.rejects(extractPackageArchive(gz, path.join(directory, 'valid')), /empty directory/);
+            assert.ok(!fs.existsSync(path.join(directory, 'valid/pkg/second.tcl')));
+            await extractPackageArchive(gz, path.join(directory, 'compressed'));
+            assert.strictEqual(fs.readFileSync(path.join(directory, 'compressed/pkg/second.tcl'), 'utf8'), 'abc');
+            const member = tar('pkg/main.tcl').subarray(0, 1024);
+            fs.writeFileSync(file, Buffer.concat([member, tar('pkg/main.tcl')]));
+            await assert.rejects(extractPackageArchive(file, path.join(directory, 'invalid')), /duplicate/);
+            fs.writeFileSync(file, member.subarray(0, 515));
+            await assert.rejects(extractPackageArchive(file, path.join(directory, 'invalid')), /Truncated/);
             fs.writeFileSync(file, tar('../outside.tcl'));
             await assert.rejects(extractPackageArchive(file, path.join(directory, 'invalid')), /outside/);
             fs.writeFileSync(file, tar('link', '2'));

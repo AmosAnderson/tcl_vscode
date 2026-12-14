@@ -8,6 +8,8 @@ import { randomBytes } from 'crypto';
 import { DebugProtocol } from '@vscode/debugprotocol';
 import { TclDebugSession } from '../debug/tclDebugAdapter';
 
+const debugServer = path.join(__dirname, '..', 'debug', 'scripts', 'debugServer.tcl');
+
 function tclWord(value: string): string {
     if (!value) return '{}';
     return value.replace(/[\\\s{}[\]$";]/g, character => {
@@ -31,9 +33,8 @@ class ServerHarness {
     private messages: string[] = [];
     private listeners = new Set<() => void>();
 
-    async start(source: string, args: string[] = [], connect = true): Promise<void> {
+    async start(source: string, args: string[] = [], connect = true, server = debugServer): Promise<void> {
         fs.writeFileSync(this.file, source);
-        const server = path.join(__dirname, '..', 'debug', 'scripts', 'debugServer.tcl');
         this.child = spawn('tclsh', [server, this.file, ...args], { cwd: this.directory, env: { ...process.env, TCL_DEBUG_TOKEN: this.token, TCL_DEBUG_PORT: '0' } });
         this.closed = new Promise(resolve => this.child!.once('close', () => resolve()));
         this.child.stdout.setEncoding('utf8');
@@ -44,7 +45,7 @@ class ServerHarness {
         const port = await new Promise<number>((resolve, reject) => {
             const timeout = setTimeout(() => reject(new Error(`Debug server startup timed out: ${this.stderr}`)), 5000);
             const onData = () => {
-                const match = this.stdout.match(/DEBUG_PORT:(\d+)/);
+                const match = this.stdout.match(/DEBUG_PORT:(\d+)\r?\n/);
                 if (match) {
                     clearTimeout(timeout);
                     child.stdout.off('data', onData);
@@ -147,6 +148,39 @@ suite('Tcl debug server integration', function () {
         } catch (error) {
             if ((error as NodeJS.ErrnoException).code === 'ENOENT') this.skip();
             else throw error;
+        }
+    });
+
+    test('releases idle and over-limit connections before accepting a new debugger', async () => {
+        const server = new ServerHarness();
+        const adapter = new AdapterHarness();
+        try {
+            const wrapper = path.join(server.directory, 'limits.tcl');
+            fs.writeFileSync(wrapper, [
+                `source ${tclWord(debugServer)}`,
+                'set ::debug::authenticationTimeout 500',
+                'set ::debug::maxCommandBytes 128',
+                '::debug::startServer [lindex $argv 0]'
+            ].join('\n'));
+            await server.start('puts FINISHED\n', [], false, wrapper);
+            for (const input of ['', 'x'.repeat(129), 'x'.repeat(129) + '\n']) {
+                await new Promise<void>((resolve, reject) => {
+                    const socket = net.createConnection({ host: '127.0.0.1', port: server.port });
+                    socket.once('connect', () => { if (input) socket.write(input); });
+                    socket.once('error', reject);
+                    socket.once('close', () => resolve());
+                    socket.setTimeout(3000, () => socket.destroy(new Error('Connection not released')));
+                });
+            }
+            const attached = await adapter.request('attach', { port: server.port, token: server.token });
+            assert.strictEqual(attached.success, true);
+            await adapter.request('configurationDone');
+            await server.waitForExit();
+            assert.match(server.stdout, /FINISHED/);
+            assert.strictEqual(server.stderr, '');
+        } finally {
+            await adapter.dispose();
+            await server.dispose();
         }
     });
 
@@ -262,12 +296,41 @@ suite('Tcl debug server integration', function () {
             await server.request(`BREAK ${tclWord(server.file)} 3 ${tclWord('$i == 1')} {}`, 'OK BREAK');
             await server.request(`BREAK ${tclWord(server.file)} 4 {} ${tclWord('iteration {$i}')}`, 'OK BREAK');
             assert.match(await server.request('HELLO 99 invalid', 'FAIL HELLO'), /Unsupported debug protocol/);
+            assert.match(await server.request('BREAK {', 'FAIL COMMAND'), /Invalid Tcl list/);
             await server.request('CONFIGDONE', 'OK CONFIGDONE');
             await server.waitFor('PAUSED ');
             assert.strictEqual(await server.request('EVAL {set i}', 'EVALRESULT'), 'EVALRESULT OK 1');
             await server.request('CONTINUE', 'OK CONTINUE');
             await server.finish();
             for (const i of [0, 1, 2]) assert.strictEqual(await server.waitFor(`LOG iteration ${i}`), `LOG iteration ${i}`);
+        } finally { await server.dispose(); }
+    });
+
+    test('checks a logpoint condition before interpolating its message', async () => {
+        const server = new ServerHarness();
+        try {
+            await server.start('set count 0\nforeach i {0 1 2} {\n    set last $i\n}\nputs "count=$count"\n');
+            const condition = tclWord('$i == 1');
+            const message = tclWord('iteration {$i}, count {[incr count]}');
+            await server.request(`BREAK ${tclWord(server.file)} 3 ${condition} ${message}`, 'OK BREAK');
+            await server.request('CONFIGDONE', 'OK CONFIGDONE');
+            await server.finish();
+            assert.strictEqual(await server.waitFor('LOG '), 'LOG iteration 1, count 1');
+            assert.match(server.stdout, /count=1\r?\n$/);
+        } finally { await server.dispose(); }
+    });
+
+    test('warns and pauses on a non-boolean condition without aborting the script', async () => {
+        const server = new ServerHarness();
+        try {
+            await server.start('set name Alice\nputs $name\n');
+            await server.request(`BREAK ${tclWord(server.file)} 2 {$name} {}`, 'OK BREAK');
+            await server.request('CONFIGDONE', 'OK CONFIGDONE');
+            await server.waitFor('OUTPUT WARNING: Breakpoint condition error');
+            await server.waitFor('PAUSED ');
+            await server.request('CONTINUE', 'OK CONTINUE');
+            await server.finish();
+            assert.match(server.stdout, /Alice\r?\n$/);
         } finally { await server.dispose(); }
     });
 
@@ -550,11 +613,37 @@ suite('Tcl debug adapter protocol', () => {
 suite('Tcl debugger attach integration', function () {
     this.timeout(15000);
 
+    test('returns all frames for zero levels and no synthetic frame past the end', async () => {
+        const server = new ServerHarness();
+        const adapter = new AdapterHarness();
+        try {
+            await server.start('proc run {} {\n    puts done\n}\nrun\n', [], false);
+            await adapter.request('setBreakpoints', { source: { path: server.file }, breakpoints: [{ line: 2 }] });
+            await adapter.request('attach', { port: server.port, token: server.token });
+            await adapter.request('configurationDone');
+            await adapter.waitForEvent('stopped');
+            const all = await adapter.request('stackTrace', { threadId: 1, levels: 0 });
+            assert.deepStrictEqual(all.body.stackFrames.map((frame: DebugProtocol.StackFrame) => frame.name), ['::run', '<main>']);
+            assert.strictEqual(all.body.stackFrames[1].line, 4);
+            const main = await adapter.request('evaluate', { frameId: all.body.stackFrames[1].id, expression: 'info level' });
+            assert.strictEqual(main.body.result, '0');
+            const page = await adapter.request('stackTrace', { threadId: 1, startFrame: 1, levels: 1 });
+            assert.deepStrictEqual(page.body.stackFrames, all.body.stackFrames.slice(1));
+            const end = await adapter.request('stackTrace', { threadId: 1, startFrame: 2 });
+            assert.deepStrictEqual(end.body, { stackFrames: [], totalFrames: 2 });
+        } finally {
+            await adapter.dispose();
+            await server.dispose();
+        }
+    });
+
     test('authenticates an independent server, maps source paths, and detaches without terminating it', async () => {
         const server = new ServerHarness();
         const adapter = new AdapterHarness();
         try {
-            await server.start('set value 7\nputs $value\nafter 100\nputs DETACHED_FINISHED\n', [], false);
+            // Tcl substitutes command arguments before the execution trace.
+            // Pause on the preceding command so puts sees the edited value.
+            await server.start('set value 7\nafter 100\nputs $value\nputs DETACHED_FINISHED\n', [], false);
             const localRoot = path.join(server.directory, 'editor');
             const localFile = path.join(localRoot, path.basename(server.file));
             fs.mkdirSync(localRoot);
@@ -575,11 +664,19 @@ suite('Tcl debugger attach integration', function () {
             const variables = await adapter.request('variables', { variablesReference: reference });
             assert.strictEqual(variables.success, true, JSON.stringify({ variables, stack, scopes }));
             assert.ok(variables.body.variables.some((variable: DebugProtocol.Variable) => variable.name === 'value' && variable.value === '7'));
+            const frameId = stack.body.stackFrames[0].id;
+            const refused = await adapter.request('evaluate', { frameId, context: 'hover', expression: 'incr value' });
+            assert.strictEqual(refused.success, false);
+            const hover = await adapter.request('evaluate', { frameId, context: 'hover', expression: '$value' });
+            assert.strictEqual(hover.body.result, '7');
+            await adapter.request('evaluate', { frameId, context: 'repl', expression: 'incr value' });
+            const updated = await adapter.request('variables', { variablesReference: reference });
+            assert.ok(updated.body.variables.some((variable: DebugProtocol.Variable) => variable.name === 'value' && variable.value === '8'));
             await adapter.request('disconnect');
             const stale = await adapter.request('variables', { variablesReference: reference });
             assert.strictEqual(stale.success, false);
             await server.waitForExit();
-            assert.match(server.stdout, /7\r?\nDETACHED_FINISHED/);
+            assert.match(server.stdout, /8\r?\nDETACHED_FINISHED/);
             assert.strictEqual(server.stderr, '');
         } finally {
             await adapter.dispose();
@@ -600,6 +697,9 @@ suite('Tcl debugger attach integration', function () {
             assert.strictEqual(accepted.success, true, JSON.stringify(accepted));
             await good.request('configurationDone');
             await server.waitForExit();
+            await good.waitForEvent('terminated');
+            assert.ok(!bad.events.some(event => event.event === 'terminated'));
+            assert.ok(!good.events.some(event => event.event === 'terminated'));
             assert.match(server.stdout, /CONNECTED/);
         } finally {
             await bad.request('disconnect');

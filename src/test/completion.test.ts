@@ -1,6 +1,7 @@
 import * as assert from 'assert';
 import * as vscode from 'vscode';
 import { TclCompletionItemProvider } from '../providers/completionProvider';
+import { TclSignatureHelpProvider } from '../providers/signatureHelpProvider';
 
 suite('TCL Completion Provider', () => {
     const toLabelString = (item: vscode.CompletionItem): string => {
@@ -43,6 +44,28 @@ suite('TCL Completion Provider', () => {
 
         tokenSource.dispose();
         provider.dispose();
+    });
+
+    test('treats workspace comments as plain text in completions and signatures', async () => {
+        const comment = 'Use [list a b] and **literal** punctuation.';
+        const document = await vscode.workspace.openTextDocument({
+            content: `# ${comment}\nproc show_literal_docs {value} {return $value}\nshow_literal_docs argument`,
+            language: 'tcl'
+        });
+        const provider = new TclCompletionItemProvider();
+        const source = new vscode.CancellationTokenSource();
+        try {
+            const result = await provider.provideCompletionItems(document, new vscode.Position(2, 4), source.token,
+                { triggerKind: vscode.CompletionTriggerKind.Invoke } as vscode.CompletionContext);
+            const items = Array.isArray(result) ? result : result.items;
+            assert.strictEqual(items.find(item => item.label === 'show_literal_docs')?.documentation, comment);
+            const signature = await new TclSignatureHelpProvider().provideSignatureHelp(document, document.lineAt(2).range.end,
+                source.token, {} as vscode.SignatureHelpContext);
+            assert.strictEqual(signature?.signatures[0].documentation, comment);
+        } finally {
+            source.dispose();
+            provider.dispose();
+        }
     });
 
     test('provides package name completions based on workspace content', async () => {

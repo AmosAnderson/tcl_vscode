@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { isStaticWord, walkTclCommands } from '../utils/tclParser';
+import { isStaticWord, parseTclScript, walkTclCommands } from '../utils/tclParser';
 
 /** Source-span fixes; unsupported substitutions never receive speculative edits. */
 export class TclCodeActionProvider implements vscode.CodeActionProvider {
@@ -19,13 +19,21 @@ export class TclCodeActionProvider implements vscode.CodeActionProvider {
                 let numeric = expression;
                 let safe = true;
                 for (const word of w.slice(1).reverse()) for (const sub of [...word.commandSubstitutions].reverse()) {
-                    const inner = word.substitutions.find(candidate => candidate.start === sub.start + 1);
+                    // A substitution must be one numeric command, not a script with an arbitrary last result.
+                    const inner = word.substitutions.find(candidate => candidate.start === sub.start + 1 && candidate.end === sub.end - 1);
                     const name = inner?.words[0]?.value.replace(/^::/, '');
-                    if (!(name === 'llength' || name === 'string' && inner?.words[1]?.value === 'length')) safe = false;
+                    if (!inner || inner.words.some(item => item.expanded) || !(name === 'llength' || name === 'string' && inner.words[1]?.value === 'length')) safe = false;
+                    // Braced expr treats substitutions as separate operands. They can no longer
+                    // form part of a number (e.g. 1[llength $items] or 1e+[llength $items]).
+                    const before = text.slice(Math.max(from, sub.start - 2), sub.start);
+                    if (/(?:[\w.\]]|[eE][+-])$/.test(before) || sub.end < to && /[\w.[]/.test(text[sub.end])) safe = false;
                     numeric = numeric.slice(0, sub.start - from) + '0' + numeric.slice(sub.end - from);
                 }
                 // Bracing must not delay a short-circuited command or reinterpret variable values.
                 if (!safe || /[&|?:$\\]/.test(numeric) || !/^[\s\dA-Fa-fxXobOB.eE+*/%()!<>=~-]+$/.test(numeric)) continue;
+                // Braces inside nested quoted arguments also count toward the outer brace depth.
+                const wrapped = parseTclScript('{' + expression + '}');
+                if (wrapped.errors.length || wrapped.commands[0]?.words[0]?.value !== expression) continue;
                 edit.replace(document.uri, new vscode.Range(document.positionAt(from), document.positionAt(to)), `{${expression}}`);
                 title = 'Brace the expr argument';
             } else if (diagnostic.source === 'tcl-lint' && diagnostic.code === 'tcl-lint-catch-no-var' && w[0].value.replace(/^::/, '') === 'catch' && w.length === 2) {

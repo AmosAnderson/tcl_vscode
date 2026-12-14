@@ -46,6 +46,8 @@ The debugger supports line breakpoints through the editor gutter or F9, conditio
 
 Select a frame in **Call Stack** to inspect that procedure's locals. Evaluation and watches use the selected frame. Editing a value in **Global** updates the global variable even when a local has the same name. Array elements retain their frame and scope when expanded or edited.
 
+Automatic debugger hovers look up simple scalar names such as `$value` and `$::settings::name`. Use the Variables view for arrays. Watch expressions and Debug Console commands execute Tcl and can change program state.
+
 Debug Console evaluation accepts Tcl code, for example `set count`, `list $name $count`, or `expr {$count + 1}`. Conditional breakpoints use Tcl expressions such as `$count == 3`. Logpoint placeholders also use Tcl expressions: `count = {$count}` prints the current value without pausing.
 
 Inspection references expire when their thread resumes. If a request refers to an expired frame or variable, select a current frame after the next stop. Evaluation and variable editing require a paused thread.
@@ -106,6 +108,8 @@ This configuration prompts for the token without saving it in `launch.json`:
 | `connectTimeout` | Connection and protocol-request timeout in milliseconds. Defaults to 10000; the adapter bounds the effective value to 100–60000. |
 
 The client and server authenticate with protocol version 1. A mismatched token or protocol version fails the connection. An unsuccessful authentication does not prevent a subsequent valid client from connecting.
+
+The bundled server gives each client 10 seconds to authenticate and limits each incoming command to 1 MiB. It closes the connection when either limit is exceeded. The adapter's `connectTimeout` setting controls how long the client waits independently of these server limits.
 
 Disconnecting an attached session detaches and lets the target continue. An explicit terminate request ends the target. A server accepts one debugging session: after detaching, start a fresh server process to debug again. Ordinary target stdout/stderr stays with the terminal or service that started the server; the attached Debug Console receives debugger messages and logpoints.
 

@@ -101,7 +101,8 @@ export class TclCompletionItemProvider implements vscode.CompletionItemProvider 
     private procedureItem(declaration: Declaration, name: string): vscode.CompletionItem {
         const item = new vscode.CompletionItem(name, declaration.kind === 'namespace' ? vscode.CompletionItemKind.Module : declaration.kind === 'class' ? vscode.CompletionItemKind.Class : vscode.CompletionItemKind.Function);
         item.detail = declaration.params ? `${declaration.qualifiedName} {${declaration.params.value}}` : declaration.qualifiedName;
-        item.documentation = new vscode.MarkdownString(declaration.documentation);
+        // Documentation comes from workspace comments. Render it as plain text.
+        item.documentation = declaration.documentation;
         if (declaration.kind === 'procedure') {
             const snippet = new vscode.SnippetString();
             snippet.appendText(name);

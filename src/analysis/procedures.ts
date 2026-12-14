@@ -62,10 +62,11 @@ export function resolveProcedureName(name: string, namespace: string, definition
         const short = qualified.slice(qualified.lastIndexOf('::') + 2);
         const imported = new Set<string>();
         for (const entry of resolution.imports.filter(item => item.namespace === aliasNamespace)) {
-            for (const target of definitions) {
-                if (target.slice(target.lastIndexOf('::') + 2) !== short || !globMatch(target, entry.pattern)) continue;
-                if (resolution.exports.some(item => item.namespace === namespaceOf(target) && item.patterns.some(pattern => globMatch(short, pattern)))) imported.add(target);
-            }
+            // Only the command name is a glob. Imports do not descend into child namespaces.
+            const source = namespaceOf(entry.pattern);
+            const target = qualifyTclName(short, source);
+            if (!definitions.has(target) || !globMatch(short, entry.pattern.slice(entry.pattern.lastIndexOf('::') + 2))) continue;
+            if (resolution.exports.some(item => item.namespace === source && item.patterns.some(pattern => globMatch(short, pattern)))) imported.add(target);
         }
         if (imported.size === 1) return [...imported][0];
         if (imported.size > 1) return undefined;

@@ -39,6 +39,14 @@ suite('Extension Test Suite', () => {
         }
     });
 
+    test('launch defaults and the launch snippet target the active file', () => {
+        const extension = vscode.extensions.getExtension('amos-anderson.tcl-syntax')!;
+        const debuggerConfig = extension.packageJSON.contributes.debuggers.find((item: { type: string }) => item.type === 'tcl');
+        assert.strictEqual(debuggerConfig.configurationAttributes.launch.properties.program.default, '${file}');
+        assert.strictEqual(debuggerConfig.initialConfigurations[0].program, '${file}');
+        assert.strictEqual(debuggerConfig.configurationSnippets[0].body.program, '^"\\${file}"');
+    });
+
     test('the editor Toggle Breakpoint action supports Tcl without allowing all languages', async () => {
         const uri = vscode.Uri.joinPath(vscode.workspace.workspaceFolders![0].uri, 'task-fixture.tcl');
         const editor = await vscode.window.showTextDocument(uri);

@@ -8,8 +8,8 @@ export interface TclProcessResult { stdout: string; stderr: string; code: number
 export async function executeTclScript(interpreter: string, script: string, cwd: string | undefined, signal?: AbortSignal, timeout = 60000): Promise<TclProcessResult> {
     if (signal?.aborted) throw new Error('Test run cancelled');
     const file = createTempTclPath('test');
-    await fs.promises.writeFile(file, script, 'utf8');
     try {
+        await fs.promises.writeFile(file, script, { flag: 'wx', mode: 0o600 });
         return await new Promise((resolve, reject) => {
             const start = Date.now();
             const child = spawn(interpreter, [file], { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -28,8 +28,8 @@ export async function executeTclScript(interpreter: string, script: string, cwd:
                 if (error || reason) reject(error ?? new Error(reason));
                 else resolve({ stdout, stderr, code, duration: Date.now() - start });
             };
-            child.stdout.on('data', data => { stdout += data.toString(); });
-            child.stderr.on('data', data => { stderr += data.toString(); });
+            child.stdout.setEncoding('utf8').on('data', data => { stdout += data; });
+            child.stderr.setEncoding('utf8').on('data', data => { stderr += data; });
             child.once('error', error => finish(error));
             child.once('close', code => finish(undefined, code));
         });

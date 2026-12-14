@@ -10,6 +10,7 @@ import { TclInterpreter, TclInterpreterManager } from '../tools/interpreterManag
 import { TclTestProvider } from '../testing/testProvider';
 import { escapeTclString } from '../utils/tclUtils';
 import { TclPackageManager } from '../tools/packageManager';
+import { extractPackageArchive } from '../tools/packageArchive';
 import { TclDependencyManager, Dependency } from '../tools/dependencyManager';
 import { executeTclDataScript, satisfiesPackageVersion, tclLiteral } from '../tools/tclProcess';
 import { parsePackageRequirements } from '../tools/packageModel';
@@ -96,7 +97,7 @@ suite('Tcl project and tool regressions', () => {
         assert.strictEqual(loaded.stdout.trim(), '1.0');
     });
 
-    test('package actions invoke distinct helpers and create the requested archive', function () {
+    test('package actions invoke distinct helpers and create an installable archive', async function () {
         requireTcl(this);
         if (spawnSync('tar', ['--version'], { timeout: 5000 }).error) { this.skip(); }
         fs.writeFileSync(path.join(directory, 'Package.tcl'), [
@@ -105,6 +106,7 @@ suite('Tcl project and tool regressions', () => {
             'require extra 1.0', 'source main.tcl', 'error packaging_must_not_execute_metadata'
         ].join('\n'));
         fs.writeFileSync(path.join(directory, 'main.tcl'), 'set initialized [dependencyReady]\npackage provide example 1.2\n');
+        fs.writeFileSync(path.join(directory, 'pkgIndex.tcl'), '# index\n');
         const provider = new TclTaskProvider(directory) as unknown as {
             createPackageTasks(): vscode.Task[];
         };
@@ -112,12 +114,18 @@ suite('Tcl project and tool regressions', () => {
         assert.ok(tasks[0].execution instanceof vscode.CustomExecution);
         const pack = tasks[1].execution as vscode.ProcessExecution;
         scripts.push(...pack.args);
-        for (const execution of [pack]) {
+        const rediscovered = provider.createPackageTasks()[1].execution as vscode.ProcessExecution;
+        assert.deepStrictEqual(rediscovered.args, pack.args, 'Repeated discovery should reuse the same helper');
+        for (const execution of [pack, rediscovered]) {
             assert.strictEqual(execution.options?.cwd, directory);
             const result = spawnSync('tclsh', execution.args, { cwd: directory, encoding: 'utf8', timeout: 5000 });
             assert.strictEqual(result.status, 0, result.stdout + result.stderr);
         }
-        assert.ok(fs.existsSync(path.join(directory, 'example-1.2.tar')));
+        const extracted = path.join(directory, 'extracted');
+        await extractPackageArchive(path.join(directory, 'example-1.2.tar'), extracted);
+        for (const name of ['Package.tcl', 'pkgIndex.tcl', 'main.tcl']) {
+            assert.deepStrictEqual(fs.readFileSync(path.join(extracted, name)), fs.readFileSync(path.join(directory, name)));
+        }
     });
 
     test('packaging rejects metadata that could escape its output directory', function () {

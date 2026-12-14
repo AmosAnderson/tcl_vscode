@@ -4,6 +4,22 @@ import { TclCoverageProvider } from '../testing/coverageProvider';
 import { COVERAGE_BEGIN, COVERAGE_END } from '../testing/coverageExecution';
 
 suite('Coverage status lifecycle', () => {
+    test('HTML reports display filenames containing markup as text', () => {
+        const provider = new TclCoverageProvider();
+        try {
+            const filename = 'a&b<strong>.tcl';
+            provider.recordCoverage([
+                COVERAGE_BEGIN, `FILEHEX:${Buffer.from(filename).toString('hex')}`, 'LINE:1:1', COVERAGE_END
+            ].join('\n'));
+            const html = (provider as unknown as { generateHTMLReport(): string }).generateHTMLReport();
+            assert.ok(html.includes('a&amp;b&lt;strong&gt;.tcl'));
+            assert.ok(!html.includes(filename));
+            assert.strictEqual(provider.getCoverageData()[0].file, filename);
+        } finally {
+            provider.dispose();
+        }
+    });
+
     test('recorded coverage replaces clear status with aggregate coverage and disposes prior messages', () => {
         const descriptor = Object.getOwnPropertyDescriptor(vscode.window, 'setStatusBarMessage');
         assert.ok(descriptor);

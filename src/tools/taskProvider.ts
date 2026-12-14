@@ -6,7 +6,9 @@ import { resolveTclCwd, resolveTclFolder, resolveTclInterpreter } from './execut
 import { parsePackageMetadata } from './packageModel';
 import { tclLiteral } from './tclProcess';
 
-const temporaryScripts = new Set<string>();
+// VS Code may rediscover tasks repeatedly or rerun a previously resolved task.
+// Share identical helpers until disposal, including across concurrent executions.
+const temporaryScripts = new Map<string, string>();
 
 interface TclTaskDefinition extends vscode.TaskDefinition {
     type: 'tcl';
@@ -252,7 +254,7 @@ file mkdir build
 foreach file $files {
     set dest [file join build $file]
     file mkdir [file dirname $dest]
-    file copy -force $file $dest
+    file copy -force -- $file $dest
 }
 
 # Create pkgIndex.tcl if it doesn't exist
@@ -306,24 +308,24 @@ set pkg_file "./$name-$version.tar"
 # Create package archive
 puts "Creating package $pkg_file..."
 
-# Get list of files to include
-set files [list ./Package.tcl]
-if {[file exists pkgIndex.tcl]} {
-    lappend files ./pkgIndex.tcl
-}
-lappend files {*}[glob -nocomplain ./*.tcl ./src/*.tcl ./lib/*.tcl]
+# The root glob already includes Package.tcl and pkgIndex.tcl. Include each
+# file once so the installer can safely create every entry exclusively.
+set files [glob -nocomplain -types f ./*.tcl ./src/*.tcl ./lib/*.tcl]
 
 # Prefix paths to prevent Tcl exec redirections; stop tar option parsing too.
-exec tar -cf $pkg_file -- {*}$files >@stdout 2>@stderr
+exec tar -cf $pkg_file --format=ustar -- {*}$files >@stdout 2>@stderr
 
 puts "Package created: $pkg_file"
 `;
         return this.createScriptExecution('task_pkg', script, cwd, override, env);
     }
     private createScriptExecution(label: string, script: string, cwd: string | undefined, override?: string, env?: Record<string, string>): vscode.ProcessExecution {
-        const tmpFile = createTempTclPath(label);
-        fs.writeFileSync(tmpFile, script, 'utf8');
-        temporaryScripts.add(tmpFile);
+        let tmpFile = temporaryScripts.get(script);
+        if (!tmpFile || !fs.existsSync(tmpFile)) {
+            tmpFile = createTempTclPath(label);
+            fs.writeFileSync(tmpFile, script, { flag: 'wx', mode: 0o600 });
+            temporaryScripts.set(script, tmpFile);
+        }
         const interpreterPath = resolveTclInterpreter(this.resource, undefined, override);
         return new vscode.ProcessExecution(interpreterPath, [tmpFile], { cwd, env });
     }
@@ -346,16 +348,11 @@ export class TclTaskProviderManager {
                 return new TclTaskProvider(folder?.uri.fsPath, this.installDependencies).resolveTask(task);
             }
         });
-        context.subscriptions.push(this.taskProvider, vscode.tasks.onDidEndTask(event => {
-            const execution = event.execution.task.execution;
-            if (execution instanceof vscode.ProcessExecution) {
-                for (const file of execution.args) if (temporaryScripts.delete(file)) void fs.promises.rm(file, { force: true }).catch(() => {});
-            }
-        }));
+        context.subscriptions.push(this);
     }
     public dispose(): void {
         this.taskProvider?.dispose(); this.taskProvider = undefined;
-        for (const file of temporaryScripts) void fs.promises.rm(file, { force: true }).catch(() => {});
+        for (const file of temporaryScripts.values()) void fs.promises.rm(file, { force: true }).catch(() => {});
         temporaryScripts.clear();
     }
 }

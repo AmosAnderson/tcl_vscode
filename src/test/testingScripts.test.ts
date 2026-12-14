@@ -89,6 +89,15 @@ suite('Tcl test and coverage execution', () => {
         assert.match(result.stderr, /Test not found/);
     });
 
+    test('sourcing a test leaves its scalar and array globals intact', () => {
+        for (const name of ['result', 'result(answer)']) {
+            const file = write('globals.tcl', `set ${name} 42\nproc test_global {} {puts $::${name}}\n`);
+            const result = execute(createTestExecutionScript(file, '::test_global', 'procedure'));
+            assert.strictEqual(result.status, 0, result.stderr);
+            assert.strictEqual(result.stdout.replace(/\r\n/g, '\n'), `42\n${TEST_RESULT_PREFIX}passed\n`);
+        }
+    });
+
     test('coverage preserves source semantics and records hits and unvisited branches', () => {
         const source = [
             'set literal {α first',
@@ -142,6 +151,19 @@ suite('Tcl test and coverage execution', () => {
         assert.match(report, /^LINE:4:0$/m);
         assert.match(report, /^LINE:6:0$/m);
         assert.match(report, /^LINE:9:1$/m);
+    });
+
+    test('coverage reporting does not write into user globals', () => {
+        const file = write('globals.tcl', [
+            'set file(1) first',
+            'set lines(1) first',
+            'set line(1) first',
+            'set fileHex(1) first'
+        ].join('\n'));
+        const covered = execute(createCoverageExecutionScript([file], [directory]));
+        assert.strictEqual(covered.status, 0, covered.stderr);
+        assert.match(covered.stdout, /^LINE:4:1$/m);
+        assert.ok(covered.stdout.includes(COVERAGE_END));
     });
 
     test('coverage runs procedure tests and handles empty input', () => {

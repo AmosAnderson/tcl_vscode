@@ -9,7 +9,7 @@ import { CoverageData, parseCoverageReports } from './coverageResults';
 export { CoverageData } from './coverageResults';
 
 export class TclCoverageProvider {
-    private _outputChannel: vscode.OutputChannel;
+    private _outputChannel?: vscode.OutputChannel;
     private _coverageData = new Map<string, CoverageData>();
     private _decorationType: vscode.TextEditorDecorationType;
     private _uncoveredDecorationType: vscode.TextEditorDecorationType;
@@ -19,8 +19,6 @@ export class TclCoverageProvider {
     private _statusMessage: vscode.Disposable | undefined;
 
     constructor() {
-        this._outputChannel = vscode.window.createOutputChannel('TCL Coverage');
-
         // Create decoration types for coverage visualization
         this._decorationType = vscode.window.createTextEditorDecorationType({
             backgroundColor: 'rgba(0, 255, 0, 0.1)',
@@ -39,8 +37,9 @@ export class TclCoverageProvider {
     }
 
     public async generateCoverage(testFiles: string[]): Promise<void> {
+        const output = this._outputChannel ??= vscode.window.createOutputChannel('TCL Coverage');
         try {
-            this._outputChannel.appendLine('Starting coverage analysis...');
+            output.appendLine('Starting coverage analysis...');
             
             // Create a coverage script that instruments TCL code
             const coverageScript = this.createCoverageScript(testFiles);
@@ -56,7 +55,7 @@ export class TclCoverageProvider {
             this.showCoverageSummary();
             
         } catch (error) {
-            this._outputChannel.appendLine(`Coverage analysis failed: ${error}`);
+            output.appendLine(`Coverage analysis failed: ${error}`);
             vscode.window.showErrorMessage(`Coverage analysis failed: ${error}`);
         }
     }
@@ -77,7 +76,7 @@ export class TclCoverageProvider {
             // Write script to temp file — tclsh does not support a -c flag
             const tmpFile = createTempTclPath('coverage');
             try {
-                fs.writeFileSync(tmpFile, script, 'utf8');
+                fs.writeFileSync(tmpFile, script, { flag: 'wx', mode: 0o600 });
             } catch (err) {
                 reject(err);
                 return;
@@ -103,12 +102,12 @@ export class TclCoverageProvider {
             let output = '';
             let errorOutput = '';
 
-            process.stdout?.on('data', (data) => {
-                output += data.toString();
+            process.stdout?.setEncoding('utf8').on('data', (data) => {
+                output += data;
             });
 
-            process.stderr?.on('data', (data) => {
-                errorOutput += data.toString();
+            process.stderr?.setEncoding('utf8').on('data', (data) => {
+                errorOutput += data;
             });
 
             process.on('close', (code) => {
@@ -216,9 +215,9 @@ export class TclCoverageProvider {
             summaryLines.push('', 'Test errors:', this._testErrors);
             vscode.window.showWarningMessage('Coverage collected with test failures. See the TCL Coverage output.');
         }
-        this._outputChannel.clear();
-        this._outputChannel.appendLine(summaryLines.join('\n'));
-        this._outputChannel.show();
+        this._outputChannel?.clear();
+        this._outputChannel?.appendLine(summaryLines.join('\n'));
+        this._outputChannel?.show();
 
         // Show status bar message
         this.setCoverageStatus(
@@ -242,7 +241,7 @@ export class TclCoverageProvider {
             editor.setDecorations(this._uncoveredDecorationType, []);
         });
 
-        this._outputChannel.clear();
+        this._outputChannel?.clear();
         this.setCoverageStatus('Coverage cleared', 2000);
     }
 
@@ -319,7 +318,8 @@ export class TclCoverageProvider {
 
         // Add file details
         for (const coverage of this._coverageData.values()) {
-            const fileName = path.basename(coverage.file);
+            const fileName = path.basename(coverage.file)
+                .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
             html += `
     <div class="file">
         <div class="file-header">
@@ -373,7 +373,7 @@ export class TclCoverageProvider {
         this._statusMessage = undefined;
         this._disposables.forEach(d => d.dispose());
         this._disposables = [];
-        this._outputChannel.dispose();
+        this._outputChannel?.dispose();
         this._decorationType.dispose();
         this._uncoveredDecorationType.dispose();
     }

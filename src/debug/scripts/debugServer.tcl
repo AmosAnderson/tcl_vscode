@@ -11,6 +11,8 @@ if {[package vcompare [info patchlevel] 8.5] < 0} {
 namespace eval ::debug {
     variable sock ""
     variable authenticated 0
+    variable authenticationTimeout 10000
+    variable maxCommandBytes 1048576
     variable detached 0
     variable authToken ""
     variable protocolVersion 1
@@ -83,22 +85,39 @@ proc ::debug::acceptConnection {channel addr port} {
     variable sock
     if {$sock ne ""} {close $channel; return}
     set sock $channel
-    fconfigure $sock -buffering line -translation lf -blocking 0
+    fconfigure $sock -buffering line -translation lf -encoding utf-8 -blocking 0
+    after $::debug::authenticationTimeout ::debug::closeClient
     fileevent $sock readable [list ::debug::readCommand]
+}
+
+proc ::debug::closeClient {} {
+    variable sock
+    after cancel ::debug::closeClient
+    if {$::debug::authenticated} {
+        ::debug::detach
+    } else {
+        # Keep listening for a new client without carrying over queued input.
+        catch {close $sock}
+        set sock ""
+        set ::debug::commandQueue {}
+    }
 }
 
 proc ::debug::readCommand {} {
     variable sock
+    variable maxCommandBytes
     if {$sock eq ""} {return 0}
-    if {[gets $sock line] < 0} {
-        if {[eof $sock]} {
-            if {$::debug::authenticated} {
-                ::debug::detach
-            } else {
-                catch {close $sock}
-                set sock ""
-            }
-        }
+    if {[catch {gets $sock line} length]} {
+        ::debug::closeClient
+        return 0
+    }
+    if {$length < 0} {
+        # Nonblocking gets retains an incomplete line in the channel.
+        if {[eof $sock] || [chan pending input $sock] > $maxCommandBytes} {::debug::closeClient}
+        return 0
+    }
+    if {[string length [encoding convertto utf-8 $line]] > $maxCommandBytes} {
+        ::debug::closeClient
         return 0
     }
     if {$line eq ""} {return 1}
@@ -132,6 +151,10 @@ proc ::debug::sendResponse {msg} {
 }
 
 proc ::debug::handleCommand {line} {
+    if {[catch {llength $line}]} {
+        ::debug::sendResponse "FAIL COMMAND Invalid Tcl list"
+        return
+    }
     if {[catch {::debug::dispatchCommand $line} error]} {
         ::debug::sendResponse "FAIL [lindex $line 0] $error"
     }
@@ -145,6 +168,7 @@ proc ::debug::dispatchCommand {line} {
     if {$cmd eq "HELLO"} {
         if {[lindex $line 1] ne $::debug::protocolVersion} {error "Unsupported debug protocol version; expected $::debug::protocolVersion"}
         if {[lindex $line 2] ne $::debug::authToken} {error "Debug authentication failed"}
+        after cancel ::debug::closeClient
         set ::debug::authenticated 1
         ::debug::sendResponse "OK HELLO $::debug::protocolVersion"
         return
@@ -307,14 +331,22 @@ proc ::debug::traceCommand {command args} {
     set lastFrame [expr {[info frame] - 2}]
     for {set i $lastFrame} {$i > 0} {incr i -1} {
         set caller [info frame $i]
-        if {![dict exists $caller file] || ![dict exists $caller level]} continue
+        if {![dict exists $caller file] || ![dict exists $caller line]} continue
         set callerFile [file normalize [dict get $caller file]]
         if {$callerFile eq $::debug::serverFile} continue
-        set level [dict get $caller level]
+        set name "<main>"
+        if {[dict exists $caller level]} {
+            set level [dict get $caller level]
+            if {[dict exists $caller proc]} {set name [dict get $caller proc]}
+        } elseif {[dict exists $caller proc] && [dict get $caller proc] eq "::debug::runScript"} {
+            # The source executed via uplevel #0 retains runScript as its
+            # enclosing procedure but has no relative level in info frame.
+            set level [info level]
+        } else {
+            continue
+        }
         if {$level in $seenLevels} continue
         lappend seenLevels $level
-        set name "<main>"
-        if {[dict exists $caller proc]} {set name [dict get $caller proc]}
         lappend ::debug::scriptStack [list $name $callerFile [dict get $caller line] [expr {[info level] - $level}]]
     }
     if {[llength $::debug::scriptStack] == 0} {
@@ -353,28 +385,27 @@ proc ::debug::checkpoint {file line {continuation 0}} {
 
     # Check breakpoints
     if {[info exists breakpoints($file,$line)]} {
-        # Check if this is a logpoint (logMessage takes priority over condition)
-        if {[info exists breakpointLogMessages($file,$line)] &&
-            $breakpointLogMessages($file,$line) ne ""} {
-            set logMsg $breakpointLogMessages($file,$line)
-            set level [::debug::getInspectionLevel]
-            # Interpolate {expression} placeholders by evaluating in user's frame
-            set interpolated [::debug::interpolateLogMessage $logMsg $level]
-            ::debug::sendResponse "LOG $interpolated"
-            # Logpoints do not pause — continue execution
-        } else {
-            set shouldPause 1
-            # Evaluate conditional breakpoint
-            if {[info exists breakpointConditions($file,$line)] &&
-                $breakpointConditions($file,$line) ne ""} {
-                set condition $breakpointConditions($file,$line)
-                set level [::debug::getInspectionLevel]
-                if {[catch {set result [uplevel #$level [list expr $condition]]} err]} {
-                    ::debug::sendResponse "OUTPUT WARNING: Breakpoint condition error at $file:$line: $err"
-                } elseif {!$result} {
-                    set shouldPause 0
-                }
+        set condition $breakpointConditions($file,$line)
+        set logMsg $breakpointLogMessages($file,$line)
+        set level [::debug::getInspectionLevel]
+        set matches 1
+        if {$condition ne ""} {
+            # Keep boolean conversion inside the catch. A non-boolean result
+            # must not propagate a trace error into the user's program.
+            if {[catch {
+                set result [uplevel #$level [list expr $condition]]
+                set matches [expr {$result ? 1 : 0}]
+            } err]} {
+                ::debug::sendResponse "OUTPUT WARNING: Breakpoint condition error at $file:$line: $err"
+                # Pause for an invalid breakpoint, but never stop or interpolate
+                # a logpoint whose condition could not be evaluated.
+                set matches [expr {$logMsg eq ""}]
             }
+        }
+        if {$matches && $logMsg ne ""} {
+            ::debug::sendResponse "LOG [::debug::interpolateLogMessage $logMsg $level]"
+        } else {
+            set shouldPause $matches
         }
     }
 
@@ -676,7 +707,7 @@ proc ::debug::enableThreads {} {
             if {[info exists ::env($variable)] && [file isdirectory $::env($variable)]} {set directory $::env($variable)}
         }
         set file [file join $directory "tcl-debug-worker-[pid]-[clock clicks].tcl"]
-        set channel [open $file {WRONLY CREAT EXCL}]
+        set channel [open $file {WRONLY CREAT EXCL} 0600]
         puts -nonewline $channel "[string repeat \n $padding]$script"
         close $channel
         set bootstrap [list source $::debug::serverFile]
