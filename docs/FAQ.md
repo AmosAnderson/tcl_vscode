@@ -1,6 +1,6 @@
 # TCL Language Support - FAQ & Troubleshooting
 
-This document describes TCL Syntax **0.9.1**. See the [user guide](USER_GUIDE.md), [configuration reference](CONFIGURATION.md), and [debugging guide](DEBUGGING.md) for complete examples.
+This document describes TCL Syntax **0.10.0**. See the [user guide](USER_GUIDE.md), [configuration reference](CONFIGURATION.md), and [debugging guide](DEBUGGING.md) for complete examples.
 
 ## Installation and setup
 
@@ -10,9 +10,9 @@ VS Code **1.146.0** or newer is required. Node.js **22.12+** is needed only when
 
 Interpreter discovery recognizes Tcl **8.4 through 9.x**. Debugging, coverage, and Inline Procedure require **Tcl 8.5+**. Static editing features include [Tcl 9.1](USER_GUIDE.md#editing-tcl-91) and work without an interpreter. If a suggested command fails at runtime, check `puts [info patchlevel]` in the selected interpreter. TclOO, Tk, Expect, and Thread programs also require the corresponding capabilities in that interpreter.
 
-### How do I install version 0.9.1?
+### How do I install version 0.10.0?
 
-Download `tcl-syntax-0.9.1.vsix` from [GitHub Releases](https://github.com/AmosAnderson/tcl_vscode/releases), then run **Extensions: Install from VSIX...** in VS Code. Marketplace publication is separate from the GitHub release workflow; the Marketplace version may differ.
+Download `tcl-syntax-0.10.0.vsix` from [GitHub Releases](https://github.com/AmosAnderson/tcl_vscode/releases), then run **Extensions: Install from VSIX...** in VS Code. Marketplace publication is separate from the GitHub release workflow; the Marketplace version may differ.
 
 ### The extension does not activate. What should I check?
 

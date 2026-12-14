@@ -4,6 +4,8 @@ All notable changes to the "TCL Syntax" extension will be documented in this fil
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-14
+
 ### Added
 - Discover Tcl 9.1 interpreters and show full patch levels. The debugger marks Tcl 9 constants as read-only.
 - Add Tcl 9.0 and 9.1 highlighting, snippets, completions, hover text and signature help for commands, options, TclOO definitions and expression functions.
